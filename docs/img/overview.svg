@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 1212" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 1314" role="img" aria-labelledby="t d">
   <title id="t">ai-literature-os overview</title>
-  <desc id="d">Three parts, top to bottom. The intake pipeline: papers come in three ways (PDF conversion with Docling, the /add-papers skill by PMID or DOI, and a weekly research digest that finds new papers and scores them against your topics; an importer for the papers you save there is not included), then nightly processing enriches them from PubMed and PMC, tags them with an LLM, embeds them through OpenRouter and clusters them. The Science Vault: papers as plain markdown, with a navigation layer beside them (topic maps, paper neighbors, sidecars, the PaperQA2 index). Grounded thinking: agents search, synthesize with passage citations, critique drafts and brainstorm from the vault, while a vault librarian checks the pipeline's health twice a week.</desc>
+  <desc id="d">Three parts, top to bottom. The intake pipeline: papers come in three ways (PDF conversion with Docling, the /add-papers skill, which adds a paper by PMID or DOI during an interactive session, and a weekly research digest that finds new papers and scores them against your topics; an importer for the papers you save there is not included), then nightly processing enriches them from PubMed and PMC, tags them with an LLM, embeds them through OpenRouter and clusters them. The Science Vault: papers as plain markdown, with a navigation layer beside them (topic maps, paper neighbors, sidecars, the PaperQA2 index). Grounded thinking: agents search, synthesize with passage citations, critique drafts and brainstorm from the vault, while a vault librarian checks the pipeline's health twice a week. A separate agent (OpenClaw, not included in the repo) reads each librarian report and alerts you to problems.</desc>
   <style>
     .s { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .m { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
@@ -13,7 +13,7 @@
   </defs>
 
   <!-- Background panel: solid, so the diagram reads the same on light and dark pages -->
-  <rect class="panel" x="0.75" y="0.75" width="1038.5" height="1210.5" rx="24" fill="#FBFAF7" stroke="#DCD7CC" stroke-width="1.5"/>
+  <rect class="panel" x="0.75" y="0.75" width="1038.5" height="1312.5" rx="24" fill="#FBFAF7" stroke="#DCD7CC" stroke-width="1.5"/>
 
   <!-- 1. Intake pipeline -->
   <rect class="band" x="56" y="40" width="928" height="444" rx="20" fill="#EBF4F2"/>
@@ -38,8 +38,8 @@
     <rect class="box" x="296" y="201.667" width="308" height="120.667" rx="12" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
     <text x="316" y="239.667" class="m" font-size="17" fill="#1F2328" font-weight="700">/add-papers</text>
     <text x="316" y="265.667" class="s" font-size="15" fill="#4E5661">
-      <tspan x="316">Adds any paper by</tspan>
-      <tspan x="316" dy="21">PMID or DOI</tspan>
+      <tspan x="316">Adds any paper by PMID or DOI</tspan>
+      <tspan x="316" dy="21">during an interactive session</tspan>
     </text>
   </g>
   <g>
@@ -123,7 +123,7 @@
   <path class="arrow" d="M700,464 L700,500 Q700,510 690,510 L460,510 Q450,510 450,520 L450,557" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
 
   <!-- 3. Grounded thinking -->
-  <rect class="band" x="56" y="834" width="928" height="338" rx="20" fill="#FBF0E6"/>
+  <rect class="band" x="56" y="834" width="928" height="440" rx="20" fill="#FBF0E6"/>
   <text x="80" y="886" class="s" font-size="22" fill="#954010" font-weight="700">
     <tspan x="80">Grounded</tspan>
     <tspan x="80" dy="28">thinking</tspan>
@@ -162,6 +162,14 @@
       <tspan x="316"><tspan font-weight="700" fill="#1F2328">Vault librarian</tspan><tspan fill="#4E5661" font-size="15">   checks the pipeline's health twice a week</tspan></tspan>
     </text>
   </g>
+  <g>
+    <rect class="box" x="344" y="1170" width="616" height="80" rx="12" fill="#FFFFFF" stroke="#E5B893" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="364" y="1204" class="s" font-size="17" fill="#1F2328">
+      <tspan x="364"><tspan font-weight="700" fill="#1F2328">A separate agent (OpenClaw)</tspan><tspan fill="#954010" font-size="15" dx="10">not included</tspan></tspan>
+      <tspan x="364" dy="24"><tspan fill="#4E5661" font-size="15">reads each report and alerts you to problems</tspan></tspan>
+    </text>
+  </g>
+  <path class="arrow" d="M320,1152 L320,1200 Q320,1210 330,1210 L341,1210" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#ah-think)"/>
   <path class="arrow" d="M450,762 L450,855" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
   <path class="arrow" d="M806,762 L806,855" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
   <path class="arrow" d="M964,1116 L1002,1116 Q1012,1116 1012,1106 L1012,107 Q1012,97 1002,97 L963,97" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#ah-think)"/>

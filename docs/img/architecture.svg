@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 2410" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 2526" role="img" aria-labelledby="t d">
   <title id="t">ai-literature-os architecture</title>
-  <desc id="d">Detailed architecture in the same three parts as the overview, top to bottom. Intake pipeline: convert-vault.py (PDFs via Docling), the /add-papers skill with add-paper.py (PMID, DOI, bioRxiv, --html publisher pages, extract-mhtml.py for saved pages), and the weekly research digest (bin/research-digest.sh: topic-apply.js, poll-journals.js, poll-grants.js, score-with-claude.js, Supabase and the digest page, whose saved papers are imported with add-paper.py). Nightly, sync-vault.sh enriches (convert-vault.py, check-duplicates.py, enrich-paper.py, enrich-llm.py, upgrade-stubs.py, upgrade-preprints.py), tags (integrate-paper.sh), embeds (qmd-openrouter.sh) and clusters and indexes (relate-papers.sh, cluster-vault-graph.py, generate-index.py, paperqa-index.py). Science Vault: $VAULT_DIR holds one markdown file per paper with a full-text ladder that only moves up (abstract-only, PDF, publisher HTML, JATS); $NAV_DIR holds _index.md, _topic-*.md, _related-papers.json, _added-dates.json, _organism-facet.json and paperqa-index/. Monthly, interest-drift.js reads recent adds and topic maps and proposes new digest topics, applied by topic-apply.js in the next weekly run. Grounded thinking: /science-search (QMD, pubmed-helper.py), /deep-synthesis (pqa-query.sh, PaperQA2), /critique and /consensus-check, brainstorming and /new-topic; the vault librarian (run-vault-librarian.sh, vault-health-collect.sh, vault-librarian.md) checks the pipeline on Tuesdays and Fridays.</desc>
+  <desc id="d">Detailed architecture in the same three parts as the overview, top to bottom. Intake pipeline: convert-vault.py (PDFs via Docling), the /add-papers skill (run during an interactive session) with add-paper.py (PMID, DOI, bioRxiv, --html publisher pages, extract-mhtml.py for saved pages), and the weekly research digest (bin/research-digest.sh: topic-apply.js, poll-journals.js, poll-grants.js, score-with-claude.js, Supabase and the digest page, whose saved papers are imported with add-paper.py). Nightly, sync-vault.sh enriches (convert-vault.py, check-duplicates.py, enrich-paper.py, enrich-llm.py, upgrade-stubs.py, upgrade-preprints.py), tags (integrate-paper.sh), embeds (qmd-openrouter.sh) and clusters and indexes (relate-papers.sh, cluster-vault-graph.py, generate-index.py, paperqa-index.py). Science Vault: $VAULT_DIR holds one markdown file per paper with a full-text ladder that only moves up (abstract-only, PDF, publisher HTML, JATS); $NAV_DIR holds _index.md, _topic-*.md, _related-papers.json, _added-dates.json, _organism-facet.json and paperqa-index/. Monthly, interest-drift.js reads recent adds and topic maps and proposes new digest topics, applied by topic-apply.js in the next weekly run. Grounded thinking: /science-search (QMD, pubmed-helper.py), /deep-synthesis (pqa-query.sh, PaperQA2), /critique and /consensus-check, brainstorming and /new-topic; the vault librarian (run-vault-librarian.sh, vault-health-collect.sh, vault-librarian.md) checks the pipeline on Tuesdays and Fridays and writes a dated report; a separate agent (OpenClaw, not included in the repo) reads each report and alerts you to problems.</desc>
   <style>
     .s { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .m { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
@@ -13,7 +13,7 @@
   </defs>
 
   <!-- Background panel: solid, so the diagram reads the same on light and dark pages -->
-  <rect class="panel" x="0.75" y="0.75" width="1198.5" height="2408.5" rx="26" fill="#FBFAF7" stroke="#DCD7CC" stroke-width="1.5"/>
+  <rect class="panel" x="0.75" y="0.75" width="1198.5" height="2524.5" rx="26" fill="#FBFAF7" stroke="#DCD7CC" stroke-width="1.5"/>
 
   <!-- 1. Intake pipeline -->
   <rect class="band" x="64" y="40" width="1072" height="1084" rx="22" fill="#EBF4F2"/>
@@ -39,6 +39,7 @@
   <g>
     <rect class="box" x="340" y="262" width="330" height="214" rx="14" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
     <text x="360" y="304" class="m" font-size="19" fill="#1F2328" font-weight="700">/add-papers</text>
+    <text x="650" y="304" class="s" font-size="17" fill="#0E6B63" font-weight="700" text-anchor="end" letter-spacing="0.6">INTERACTIVE</text>
     <text x="360" y="334" class="m" font-size="17" fill="#1F2328">add-paper.py</text>
     <text x="360" y="362" class="s" font-size="17" fill="#4E5661">
       <tspan x="360">PMID, DOI or bioRxiv URL; takes</tspan>
@@ -219,7 +220,7 @@
   <text x="360" y="1162" class="s" font-size="17" fill="#4338A8" text-anchor="end">monthly: recent adds + topic maps</text>
 
   <!-- 3. Grounded thinking -->
-  <rect class="band" x="64" y="1764" width="1072" height="606" rx="22" fill="#FBF0E6"/>
+  <rect class="band" x="64" y="1764" width="1072" height="722" rx="22" fill="#FBF0E6"/>
   <text x="92" y="1824" class="s" font-size="25" fill="#954010" font-weight="700">
     <tspan x="92">Grounded</tspan>
     <tspan x="92" dy="31">thinking</tspan>
@@ -304,6 +305,13 @@
     <path class="arrow" d="M599,2255 L614,2255" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-think)"/>
     <path class="arrow" d="M876,2255 L891,2255" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-think)"/>
   </g>
+  <g>
+    <rect class="box" x="396" y="2366" width="712" height="92" rx="14" fill="#FFFFFF" stroke="#E5B893" stroke-width="1.5" stroke-dasharray="7 6"/>
+    <text x="416" y="2406" class="s" font-size="19" fill="#1F2328" font-weight="700">A separate agent (OpenClaw)</text>
+    <text x="1088" y="2406" class="s" font-size="17" fill="#954010" font-weight="700" text-anchor="end" letter-spacing="0.6">NOT INCLUDED</text>
+    <text x="416" y="2434" class="s" font-size="17" fill="#4E5661">reads each report and alerts you to problems</text>
+  </g>
+  <path class="arrow" d="M368,2346 L368,2400 Q368,2412 380,2412 L393,2412" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 7" marker-end="url(#ah-think)"/>
   <path class="arrow" d="M505,1676 L505,1789" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
   <path class="arrow" d="M917,1676 L917,1789" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
   <path class="arrow" d="M1112,2263 L1156,2263 Q1168,2263 1168,2251 L1168,116 Q1168,104 1156,104 L1111,104" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 7" marker-end="url(#ah-think)"/>
