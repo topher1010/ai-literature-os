@@ -436,7 +436,13 @@ def upgrade_preprint(filepath, dry_run=False):
             log(f"  PMC fetch failed — keeping existing body")
             fm["enrichment_status"] = fm.get("enrichment_status", "pubmed")
     else:
-        fm["enrichment_status"] = "pubmed"
+        # No PMCID. The body is not replaced here, so a note that already holds
+        # JATS or publisher-HTML text (for example the bioRxiv JATS fetched at
+        # intake) keeps the status that records it. Relabelling it "pubmed"
+        # would drop it to the PDF tier and let weaker text overwrite it later.
+        from fulltext_tier import fulltext_tier
+        if fulltext_tier(fm) < 2:
+            fm["enrichment_status"] = "pubmed"
 
     filepath.write_text(write_frontmatter(fm, new_body), encoding="utf-8")
     log(f"  Upgraded to published status")
