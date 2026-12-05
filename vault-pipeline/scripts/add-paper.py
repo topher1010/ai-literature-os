@@ -1209,6 +1209,18 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
             log(f"  {existing.name} has no frontmatter; refusing to overwrite")
             return "skipped"
         fm_inner, old_body = m.group(1), m.group(2)
+        # Text only moves up the ladder (fulltext_tier.py). The DOI may have been
+        # read from the page itself, so never let a fetched page replace a body
+        # that is already publisher-html or JATS.
+        from fulltext_tier import fulltext_tier
+        cur = {}
+        for key in ("enrichment_status", "full_text"):
+            fm_match = re.search(rf'^{key}:[ \t]*(.*)$', fm_inner, re.MULTILINE)
+            if fm_match:
+                cur[key] = fm_match.group(1).strip().strip('"\'')
+        if fulltext_tier(cur) >= 2:
+            log(f"  {existing.name} already has publisher-html or JATS full text; refusing to overwrite")
+            return "skipped"
         ok, reason = _html_quality_ok(md, existing_body_words=len(old_body.split()))
         if not ok:
             log(f"  Quality gate REJECTED: {reason}; not writing")

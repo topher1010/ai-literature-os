@@ -121,6 +121,7 @@ def run_zero_tools(prompt: str, model: str = "sonnet", timeout: int = 120,
     """
     if not EMPTY_MCP_CONFIG.exists():
         raise FileNotFoundError(f"missing {EMPTY_MCP_CONFIG}; it ships next to claude_cli.py")
+    # claude-p-lint: pattern-z
     args = ["-p", "--model", model] + (extra_args or []) + ZERO_TOOL_ARGS
     for attempt in (1, 2):
         try:

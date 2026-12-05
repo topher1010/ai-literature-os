@@ -116,14 +116,19 @@ fi
 # medRxiv DOI prefixes.
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- Retrying JATS for abstract-only preprints ---" >> "$LOGFILE"
-    STUB_DOIS=$(grep -l '^status: preprint' "$VAULT_DIR"/*.md 2>/dev/null \
-        | xargs -r grep -l '^enrichment_status: abstract-only' 2>/dev/null \
-        | xargs -r grep -h '^doi:' 2>/dev/null \
-        | sed 's/^doi:[[:space:]]*//; s/"//g' \
-        | grep -E '^10\.(1101|64898)/' | head -5)
-    if [[ -n "$STUB_DOIS" ]]; then
-        # shellcheck disable=SC2086
-        "$VENV_PYTHON" "$ADD_PAPER" --biorxiv $STUB_DOIS >> "$LOGFILE" 2>&1 \
+    # DOIs are read from the YAML frontmatter only and must match a strict
+    # bioRxiv/medRxiv DOI shape before they reach the command line.
+    STUB_DOIS=()
+    while IFS= read -r stub_doi; do
+        [[ "$stub_doi" =~ ^10\.(1101|64898)/[0-9A-Za-z.]+$ ]] && STUB_DOIS+=("$stub_doi")
+        [[ ${#STUB_DOIS[@]} -ge 5 ]] && break
+    done < <(grep -l '^status: preprint' "$VAULT_DIR"/*.md 2>/dev/null \
+        | xargs -r -d '\n' grep -l '^enrichment_status: abstract-only' 2>/dev/null \
+        | while IFS= read -r stub_file; do
+              awk 'NR==1 && $0!="---" {exit} NR>1 && $0=="---" {exit} /^doi:/ {sub(/^doi:[[:space:]]*/,""); gsub(/["\047]/,""); print; exit}' "$stub_file"
+          done)
+    if [[ ${#STUB_DOIS[@]} -gt 0 ]]; then
+        "$VENV_PYTHON" "$ADD_PAPER" --biorxiv "${STUB_DOIS[@]}" >> "$LOGFILE" 2>&1 \
             || echo "  stub JATS retry: one or more failed (see above)" >> "$LOGFILE"
     else
         echo "  No abstract-only preprint stubs" >> "$LOGFILE"
