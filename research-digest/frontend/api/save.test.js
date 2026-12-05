@@ -17,7 +17,7 @@ const digestPmid = {
   paper_id: '10-1016_j-cmet-2026-03-016',
   pmid: '39012345',
   doi: '10.1016/j.cmet.2026.03.016',
-  title: 'Guard cell signalling under drought',
+  title: 'Satellite cell decline in aged muscle',
   authors: ['A Author', 'B Author'],
   journal: 'Cell Metab',
   pub_date: '2026-03-01',

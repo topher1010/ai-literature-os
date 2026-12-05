@@ -1,16 +1,16 @@
 {
-  "_comment": "Example research interests for a fictional plant stress physiologist. Copy to topics.json and replace with your own field. After the copy, change topics only with scripts/topic-apply.js (see pipeline/README.md, Adding a topic).",
+  "_comment": "FICTIONAL EXAMPLE RESEARCHER: an exercise physiologist studying muscle aging. Replace all of it with your own field: copy this file to topics.json and edit researcherHeader, calibration and every topic. After that first edit, change topics only with scripts/topic-apply.js (see pipeline/README.md, Adding a topic).",
   "version": 1,
-  "researcherHeader": "RESEARCHER: A plant physiologist (example profile) studying how crop plants sense and survive drought, heat and salt stress, from hormone signalling in guard cells to whole-plant water use.",
+  "researcherHeader": "RESEARCHER: A fictional exercise physiologist (example profile; replace with your own) studying how skeletal muscle ages and how exercise training preserves strength, power and physical function in older adults, from satellite cells and the neuromuscular junction to whole-body performance.",
   "calibrationHead": [
-    "\"Abscisic acid receptor mutants reveal how guard cells sense drought\" -> Relevance: 9.5, Surprise: 5.5",
-    "\"Crystal structure of an ABA receptor bound to a synthetic agonist\" -> Relevance: 8.5, Surprise: 8.0",
-    "\"Root hydraulic conductance falls within hours of soil drying\" -> Relevance: 7.5, Surprise: 5.0",
-    "\"Calcium waves link root salt sensing to shoot stomatal closure\" -> Relevance: 8.0, Surprise: 6.5",
-    "\"General review of plant abiotic stress responses\" -> Relevance: 5.5, Surprise: 2.5",
-    "\"Field trial of a drought-tolerant maize hybrid\" -> Relevance: 4.5, Surprise: 2.0",
-    "\"New cryo-EM method for membrane transporters (not plant)\" -> Relevance: 2.0, Surprise: 8.5",
-    "\"Soil microbiome survey across farm types\" -> Relevance: 3.5, Surprise: 3.0"
+    "\"Satellite cell depletion limits muscle regeneration in old mice\" -> Relevance: 9.5, Surprise: 5.5",
+    "\"Cryo-EM structure of the acetylcholine receptor at the aged neuromuscular junction\" -> Relevance: 8.5, Surprise: 8.0",
+    "\"Twelve weeks of resistance training restores strength in adults over 80\" -> Relevance: 7.5, Surprise: 5.0",
+    "\"Denervation drives fibre-type grouping before measurable atrophy in aging muscle\" -> Relevance: 8.0, Surprise: 6.5",
+    "\"General review of exercise benefits across the lifespan\" -> Relevance: 5.5, Surprise: 2.5",
+    "\"Community walking program and self-reported wellbeing\" -> Relevance: 4.5, Surprise: 2.0",
+    "\"New single-cell sequencing method for bone marrow (not muscle)\" -> Relevance: 2.0, Surprise: 8.5",
+    "\"Cardiorespiratory fitness norms in young athletes\" -> Relevance: 3.5, Surprise: 3.0"
   ],
   "calibrationTail": [
     "\"Structural biology of an unrelated bacterial enzyme\" -> Relevance: 1.0, Surprise: 2.0"
@@ -18,19 +18,19 @@
   "fadingHeading": "Lower priority (fading interests; score on the same scale, but these rarely merit more than 5):",
   "topics": [
     {
-      "id": "drought-signaling",
-      "label": "Drought and ABA signalling",
+      "id": "sarcopenia",
+      "label": "Sarcopenia",
       "status": "active",
-      "promptLine": "Abscisic acid (ABA) signalling, ABA receptors and drought sensing",
+      "promptLine": "Sarcopenia and dynapenia: mechanisms of age-related loss of muscle mass and strength",
       "searches": [
         {
-          "label": "Drought signalling",
-          "term": "(drought[tiab] OR \"water deficit\"[tiab]) AND (signaling[tiab] OR signalling[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab])",
+          "label": "Sarcopenia",
+          "term": "sarcopenia[tiab] OR sarcopenic[tiab] OR dynapenia[tiab]",
           "order": 1
         },
         {
-          "label": "ABA receptors",
-          "term": "\"abscisic acid receptor\"[tiab] OR \"abscisic acid receptors\"[tiab] OR PYR1[tiab] OR \"PYR/PYL\"[tiab]",
+          "label": "Muscle mass and strength in aging",
+          "term": "(\"muscle mass\"[tiab] OR \"muscle strength\"[tiab] OR \"muscle atrophy\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])",
           "order": 2
         }
       ],
@@ -45,19 +45,19 @@
       ]
     },
     {
-      "id": "stomata",
-      "label": "Stomata and guard cells",
+      "id": "resistance-training",
+      "label": "Resistance training adaptation",
       "status": "active",
-      "promptLine": "Guard cell physiology, stomatal development and stomatal closure",
+      "promptLine": "Resistance training adaptation in older adults: hypertrophy, strength and the molecular response to loading",
       "searches": [
         {
-          "label": "Guard cells",
-          "term": "\"guard cell\"[tiab] OR \"guard cells\"[tiab]",
+          "label": "Resistance training in older adults",
+          "term": "(\"resistance training\"[tiab] OR \"resistance exercise\"[tiab] OR \"strength training\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])",
           "order": 3
         },
         {
-          "label": "Stomatal development",
-          "term": "\"stomatal development\"[tiab] OR \"stomatal density\"[tiab]",
+          "label": "Muscle hypertrophy",
+          "term": "(\"muscle hypertrophy\"[tiab] OR \"skeletal muscle hypertrophy\"[tiab]) AND (exercise[tiab] OR training[tiab] OR loading[tiab])",
           "order": 4
         }
       ],
@@ -72,19 +72,19 @@
       ]
     },
     {
-      "id": "root-water",
-      "label": "Root water uptake",
+      "id": "muscle-mitochondria",
+      "label": "Mitochondria in aging muscle",
       "status": "active",
-      "promptLine": "Root hydraulics, aquaporins and whole-plant water use",
+      "promptLine": "Mitochondrial function, biogenesis and mitophagy in aging skeletal muscle and their response to exercise",
       "searches": [
         {
-          "label": "Root hydraulics",
-          "term": "(\"root hydraulic\"[tiab] OR aquaporin*[tiab]) AND (plant*[tiab] OR root*[tiab])",
+          "label": "Skeletal muscle mitochondria",
+          "term": "\"skeletal muscle\"[tiab] AND (mitochondria[tiab] OR mitochondrial[tiab]) AND (aging[tiab] OR ageing[tiab] OR exercise[tiab])",
           "order": 5
         },
         {
-          "label": "Water use efficiency",
-          "term": "\"water use efficiency\"[tiab] AND (crop*[tiab] OR plant*[tiab])",
+          "label": "Mitochondrial adaptation to exercise",
+          "term": "(\"mitochondrial biogenesis\"[tiab] OR mitophagy[tiab]) AND (\"skeletal muscle\"[tiab] OR exercise[tiab])",
           "order": 6
         }
       ],
@@ -99,14 +99,14 @@
       ]
     },
     {
-      "id": "heat-stress",
-      "label": "Heat stress",
+      "id": "satellite-cells",
+      "label": "Satellite cells and regeneration",
       "status": "active",
-      "promptLine": "Heat stress responses, heat shock factors and thermotolerance in crops",
+      "promptLine": "Satellite cells, muscle stem cell aging and muscle regeneration after injury",
       "searches": [
         {
-          "label": "Heat stress in crops",
-          "term": "(\"heat stress\"[tiab] OR thermotolerance[tiab]) AND (crop*[tiab] OR wheat[tiab] OR rice[tiab] OR maize[tiab])",
+          "label": "Satellite cells",
+          "term": "(\"satellite cell\"[tiab] OR \"satellite cells\"[tiab] OR \"muscle stem cell\"[tiab] OR \"muscle stem cells\"[tiab]) AND (regeneration[tiab] OR aging[tiab] OR ageing[tiab])",
           "order": 7
         }
       ],
@@ -121,14 +121,14 @@
       ]
     },
     {
-      "id": "salt-stress",
-      "label": "Salt stress",
+      "id": "neuromuscular-junction",
+      "label": "Neuromuscular junction aging",
       "status": "active",
-      "promptLine": "Salt and osmotic stress sensing and ion transport in plants",
+      "promptLine": "Neuromuscular junction degeneration, denervation and motor unit loss with age",
       "searches": [
         {
-          "label": "Salt stress signalling",
-          "term": "(\"salt stress\"[tiab] OR salinity[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab]) NOT (marine[tiab] OR fish[tiab] OR aquaculture[tiab])",
+          "label": "Neuromuscular junction",
+          "term": "(\"neuromuscular junction\"[tiab] OR \"motor unit\"[tiab] OR denervation[tiab]) AND (aging[tiab] OR ageing[tiab] OR sarcopenia[tiab])",
           "order": 8
         }
       ],
@@ -143,14 +143,14 @@
       ]
     },
     {
-      "id": "stress-calcium",
-      "label": "Calcium and ROS signalling",
+      "id": "disuse-atrophy",
+      "label": "Disuse atrophy",
       "status": "active",
-      "promptLine": "Calcium and reactive oxygen species (ROS) waves in long-distance stress signalling",
+      "promptLine": "Muscle loss during disuse (bed rest, immobilization, hospitalization) and recovery in older adults",
       "searches": [
         {
-          "label": "Calcium waves",
-          "term": "(\"calcium wave\"[tiab] OR \"calcium waves\"[tiab] OR \"ROS wave\"[tiab]) AND plant*[tiab]",
+          "label": "Disuse atrophy",
+          "term": "(\"disuse atrophy\"[tiab] OR \"bed rest\"[tiab] OR immobilization[tiab] OR immobilisation[tiab] OR unloading[tiab]) AND muscle[tiab]",
           "order": 9
         }
       ],
@@ -165,14 +165,14 @@
       ]
     },
     {
-      "id": "crop-modeling",
-      "label": "Crop yield modeling",
+      "id": "wearable-activity",
+      "label": "Wearable activity monitoring",
       "status": "active",
-      "promptLine": "Crop yield modeling under climate scenarios, when mechanistic stress physiology is involved",
+      "promptLine": "Accelerometry and wearable measures of physical activity, only when muscle or physical function outcomes are measured",
       "searches": [
         {
-          "label": "Crop yield modeling",
-          "term": "(\"crop model\"[tiab] OR \"crop models\"[tiab] OR \"yield model\"[tiab]) AND (drought[tiab] OR heat[tiab])",
+          "label": "Accelerometry in older adults",
+          "term": "(accelerometer*[tiab] OR accelerometry[tiab] OR wearable*[tiab]) AND (\"physical function\"[tiab] OR \"muscle strength\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])",
           "order": 10
         }
       ],
@@ -187,14 +187,14 @@
       ]
     },
     {
-      "id": "phenotyping",
-      "label": "Stress phenotyping",
+      "id": "muscle-imaging",
+      "label": "Muscle imaging and quality",
       "status": "active",
-      "promptLine": "High-throughput and image-based phenotyping of stress traits",
+      "promptLine": "Imaging of muscle size and quality (ultrasound, MRI, CT) in aging",
       "searches": [
         {
-          "label": "Stress phenotyping",
-          "term": "(phenotyping[tiab] OR phenomics[tiab]) AND (drought[tiab] OR \"abiotic stress\"[tiab])",
+          "label": "Muscle quality imaging",
+          "term": "(\"muscle quality\"[tiab] OR \"muscle ultrasound\"[tiab] OR \"muscle MRI\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab])",
           "order": 11
         }
       ],
@@ -209,14 +209,14 @@
       ]
     },
     {
-      "id": "stress-immunity",
-      "label": "Stress and immunity crosstalk",
+      "id": "inflammaging",
+      "label": "Inflammation and muscle aging",
       "status": "active",
-      "promptLine": "Crosstalk between abiotic stress and plant immunity",
+      "promptLine": "Chronic low-grade inflammation (inflammaging) and its effects on aging skeletal muscle",
       "searches": [
         {
-          "label": "Stress-immunity crosstalk",
-          "term": "\"abiotic stress\"[tiab] AND (immunity[tiab] OR pathogen*[tiab]) AND plant*[tiab]",
+          "label": "Inflammaging and muscle",
+          "term": "(inflammaging[tiab] OR \"chronic inflammation\"[tiab] OR \"interleukin-6\"[tiab]) AND (\"skeletal muscle\"[tiab] OR sarcopenia[tiab])",
           "order": 12
         }
       ],
@@ -231,10 +231,10 @@
       ]
     },
     {
-      "id": "hormone-crosstalk",
-      "label": "Hormone crosstalk",
+      "id": "physical-function",
+      "label": "Physical function outcomes",
       "status": "active",
-      "promptLine": "Hormone crosstalk (ABA, ethylene, jasmonate, brassinosteroids) in stress responses",
+      "promptLine": "Physical function outcomes in older adults (gait speed, chair rise, grip strength, falls) as endpoints of muscle interventions",
       "searches": [],
       "origin": "seed",
       "added": "2026-04-04",
@@ -247,20 +247,20 @@
       ]
     },
     {
-      "id": "root-microbiome",
-      "label": "Root microbiome under drought",
+      "id": "muscle-power",
+      "label": "Muscle power in older adults",
       "status": "active",
-      "promptLine": "Root microbiome effects on drought tolerance: controlled inoculation and mechanism studies are relevant; descriptive soil diversity surveys are LOW relevance (1 to 2.5).",
+      "promptLine": "Muscle power and rate of force development in older adults: controlled training trials and mechanism studies are relevant; cross-sectional prevalence surveys are LOW relevance (1 to 2.5).",
       "searches": [
         {
-          "label": "Root microbiome and drought",
-          "term": "(\"root microbiome\"[tiab] OR rhizosphere[tiab] OR \"plant growth-promoting\"[tiab]) AND (drought[tiab] OR \"water deficit\"[tiab])",
+          "label": "Muscle power in older adults",
+          "term": "(\"muscle power\"[tiab] OR \"rate of force development\"[tiab] OR \"power training\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])",
           "order": 13
         }
       ],
       "calibration": [
-        "\"Inoculation with a rhizobacterium improves wheat survival under drought\" -> Relevance: 7.0, Surprise: 6.0",
-        "\"Survey of soil bacterial diversity across farms\" -> Relevance: 1.5, Surprise: 2.0"
+        "\"High-velocity power training improves stair climbing in adults over 75\" -> Relevance: 7.0, Surprise: 6.0",
+        "\"Prevalence of low grip strength in a national survey\" -> Relevance: 1.5, Surprise: 2.0"
       ],
       "origin": "manual",
       "added": "2026-10-29",

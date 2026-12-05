@@ -90,8 +90,8 @@ test('no-grants-passed-threshold is ok and stores nothing', () => {
 test('unscored batch and single-journal dominance warn', () => {
   const unscored = paperRows(SUNDAY, 20, '2026-11-01T10:00:00Z', { scoring_method: null, sonnet_relevance: null, sonnet_surprise: null });
   assert.match(buildReport(base({ papers: unscored })).text, /20\/20 of this week's papers have no scoring metadata/);
-  const oneJournal = paperRows(SUNDAY, 10, '2026-11-01T10:00:00Z', { journal: 'Plant Cell' });
-  assert.match(buildReport(base({ papers: oneJournal })).text, /concentrated in one journal \(Plant Cell: 10\/10\)/);
+  const oneJournal = paperRows(SUNDAY, 10, '2026-11-01T10:00:00Z', { journal: 'Skeletal Muscle' });
+  assert.match(buildReport(base({ papers: oneJournal })).text, /concentrated in one journal \(Skeletal Muscle: 10\/10\)/);
 });
 
 test('no previous state prints plain totals', () => {

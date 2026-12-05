@@ -23,14 +23,14 @@ const quiet = fn => async () => {
   try { await fn(); } finally { console.log = log; console.error = err; }
 };
 
-// Relevant records pass the keyword tier (drought is a high-tier keyword in
+// Relevant records pass the keyword tier (sarcopenia is a high-tier keyword in
 // the test config).
 function rec(i, { version = '1', relevant = true } = {}) {
   return {
     doi: `10.1101/2026.10.${String(i).padStart(4, '0')}`,
     version,
-    title: relevant ? `Drought signalling study ${i}` : `Galaxy cluster survey ${i}`,
-    abstract: relevant ? 'Drought closes stomata through abscisic acid in guard cells.' : 'Stars form in cold clouds.',
+    title: relevant ? `Sarcopenia study ${i}` : `Galaxy cluster survey ${i}`,
+    abstract: relevant ? 'Resistance training restores satellite cell function in older adults.' : 'Stars form in cold clouds.',
     authors: 'A. One; B. Two',
     date: '2026-10-25',
   };
@@ -76,7 +76,7 @@ test('keyword tier filters low-relevance records and counts survivors', quiet(as
 }));
 
 test('keeps the latest version of a DOI and skips DOIs already seen', quiet(async () => {
-  const list = [rec(1), { ...rec(1, { version: '2' }), title: 'Drought signalling study 1, revised' }, rec(2)];
+  const list = [rec(1), { ...rec(1, { version: '2' }), title: 'Sarcopenia study 1, revised' }, rec(2)];
   const seen = emptySeen();
   seen.dois.add(rec(2).doi);
   const { papers, stats } = await fetchBioRxiv(seen, { ...api(list), sleep: noSleep, now: NOW });
@@ -84,7 +84,7 @@ test('keeps the latest version of a DOI and skips DOIs already seen', quiet(asyn
   assert.equal(stats.alreadySeen, 1);
   assert.equal(stats.revisions, 1);
   assert.equal(papers.length, 1);
-  assert.equal(papers[0].title, 'Drought signalling study 1, revised');
+  assert.equal(papers[0].title, 'Sarcopenia study 1, revised');
   assert.ok(seen.dois.has(rec(1).doi), 'survivor marked seen');
 }));
 
@@ -135,20 +135,20 @@ test('keyword searches come from the topics file, in search order, with balanced
 });
 
 test('PubMed searches window on Entrez date; --since widens the window and the cap', () => {
-  const weekly = pubmedSearchUrl('drought[tiab]');
+  const weekly = pubmedSearchUrl('sarcopenia[tiab]');
   assert.match(weekly, /&datetype=edat/);
   assert.match(weekly, /&reldate=10&/);
   assert.match(weekly, /&retmax=500&/);
   assert.doesNotMatch(weekly, /pdat|mindate/);
-  const backfill = pubmedSearchUrl('drought[tiab]', { since: '2026-09-01' });
+  const backfill = pubmedSearchUrl('sarcopenia[tiab]', { since: '2026-09-01' });
   assert.match(backfill, /&mindate=2026\/09\/01&maxdate=3000\/01\/01&datetype=edat/);
   assert.match(backfill, /&retmax=5000&/);
   assert.doesNotMatch(backfill, /reldate/);
 });
 
 test('journal sweeps load from the journals config', () => {
-  assert.deepEqual(JOURNAL_SWEEPS.map(j => j.label), ['Plant Cell', 'J Exp Bot']);
-  assert.equal(JOURNAL_SWEEPS.find(j => j.label === 'J Exp Bot').journal, '"J Exp Bot"[ta]');
+  assert.deepEqual(JOURNAL_SWEEPS.map(j => j.label), ['Skeletal Muscle', 'JCSM']);
+  assert.equal(JOURNAL_SWEEPS.find(j => j.label === 'JCSM').journal, '"J Cachexia Sarcopenia Muscle"[ta]');
 });
 
 test('the example journals config has no pubmed_searches key (searches live in topics.json)', () => {

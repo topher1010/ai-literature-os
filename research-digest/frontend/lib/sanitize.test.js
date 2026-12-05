@@ -83,11 +83,11 @@ test('handles realistic full_text_summary shape', () => {
   const realistic = [
     '<h4>Key Findings</h4>',
     '<ul>',
-    '<li>Drought stress induces abscisic acid signalling in guard cells.</li>',
-    '<li>The response depends on SnRK2 kinase signalling.</li>',
+    '<li>Resistance training restores satellite cell numbers in aged muscle.</li>',
+    '<li>The response depends on Notch signalling.</li>',
     '</ul>',
     '<h4>Methods</h4>',
-    '<p>Seedlings grown under water deficit for 7 days.</p>',
+    '<p>Adults over 70 trained three times a week for 12 weeks.</p>',
   ].join('\n');
   // Should be unchanged — every tag is on the allowlist, no attributes.
   assert.equal(sanitize(realistic), realistic);

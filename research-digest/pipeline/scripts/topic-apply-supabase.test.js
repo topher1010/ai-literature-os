@@ -29,16 +29,16 @@ function fixture(t) {
 }
 
 function addRow(over = {}) {
-  const draft = { label: 'Leaf senescence', promptLine: 'Leaf senescence under stress; field surveys LOW.', searches: [{ label: 'Leaf senescence', term: '"leaf senescence"[tiab] AND (stress[tiab] OR drought[tiab])' }] };
+  const draft = { label: 'Tendon aging', promptLine: 'Tendon aging under loading; injury registries LOW.', searches: [{ label: 'Tendon aging', term: '"tendon"[tiab] AND (stiffness[tiab] OR loading[tiab]) AND (aging[tiab] OR older[tiab])' }] };
   return {
-    id: over.id || 'a1b2c3d4-0000-0000-0000-000000000001', env: 'production', op_id: 'production:2026-11:add:leaf-senescence', kind: 'add',
-    topic_id: null, theme_key: 'leaf-senescence', draft, draft_hash: w.draftHash(draft),
+    id: over.id || 'a1b2c3d4-0000-0000-0000-000000000001', env: 'production', op_id: 'production:2026-11:add:tendon-aging', kind: 'add',
+    topic_id: null, theme_key: 'tendon-aging', draft, draft_hash: w.draftHash(draft),
     base_config_version: topics.contentHash(topics.loadCanonical(GOLDEN_TOPICS)), target_topic_hash: null, trigger_pmids: ['1', '2', '3'],
     evidence: { weeklyVolume: 12 }, status: 'accepted', created_at: '2026-11-03T10:00:00Z', ...over,
   };
 }
 
-function fadeRow(doc, topicId = 'crop-modeling', over = {}) {
+function fadeRow(doc, topicId = 'wearable-activity', over = {}) {
   const t = doc.topics.find(x => x.id === topicId);
   const draft = { label: t.label, promptLine: t.promptLine || null, searches: t.searches.map(s => ({ label: s.label, term: s.term })) };
   return {
@@ -71,12 +71,12 @@ test('recheckRow: hash, parentheses, prompt line, collisions, fade target', () =
   assert.match(w.recheckRow(doc, bad).reason, /unbalanced/);
   const noLine = addRow(); noLine.draft = { ...noLine.draft, promptLine: '' }; noLine.draft_hash = w.draftHash(noLine.draft);
   assert.match(w.recheckRow(doc, noLine).reason, /prompt line/);
-  assert.match(w.recheckRow(doc, addRow({ theme_key: 'drought-signaling' })).reason, /already exists/);
-  const coll = addRow(); coll.draft = { ...coll.draft, searches: [{ label: 'Drought signalling', term: 'x' }] }; coll.draft_hash = w.draftHash(coll.draft);
-  assert.match(w.recheckRow(doc, coll).reason, /search label "Drought signalling"/);
+  assert.match(w.recheckRow(doc, addRow({ theme_key: 'sarcopenia' })).reason, /already exists/);
+  const coll = addRow(); coll.draft = { ...coll.draft, searches: [{ label: 'Sarcopenia', term: 'x' }] }; coll.draft_hash = w.draftHash(coll.draft);
+  assert.match(w.recheckRow(doc, coll).reason, /search label "Sarcopenia"/);
   assert.deepEqual(w.recheckRow(doc, fadeRow(doc)), { ok: true });
-  assert.match(w.recheckRow(doc, fadeRow(doc, 'crop-modeling', { target_topic_hash: 'stale' })).reason, /changed since validation/);
-  assert.match(w.recheckRow(doc, fadeRow(doc, 'crop-modeling', { topic_id: 'gone' })).reason, /no longer exists/);
+  assert.match(w.recheckRow(doc, fadeRow(doc, 'wearable-activity', { target_topic_hash: 'stale' })).reason, /changed since validation/);
+  assert.match(w.recheckRow(doc, fadeRow(doc, 'wearable-activity', { topic_id: 'gone' })).reason, /no longer exists/);
 });
 
 test('happy path: an accepted add is applied with the row id as opId and acknowledged applied', async (t) => {
@@ -89,25 +89,25 @@ test('happy path: an accepted add is applied with the row id as opId and acknowl
   assert.equal(c.acks[0].patch.status, 'applied');
   assert.equal(c.acks[0].patch.applied_at, '2026-11-08T04:00:00.000Z');
   const doc = topics.loadCanonical(topicsPath);
-  const added = doc.topics.find(x => x.id === 'leaf-senescence');
+  const added = doc.topics.find(x => x.id === 'tendon-aging');
   assert.equal(added.origin, 'suggestion');
   assert.equal(added.history[0].opId, row.id);
   assert.equal(added.history[0].after, topics.contentHash(doc).slice(0, 12));
-  assert.ok(topics.buildScoringPrompt(doc).includes('Leaf senescence under stress'));
+  assert.ok(topics.buildScoringPrompt(doc).includes('Tendon aging under loading'));
 });
 
 test('base_config_version may differ: an unrelated hand edit is preserved and the row still applies', async (t) => {
   const { topicsPath } = fixture(t);
   const doc = topics.loadCanonical(topicsPath);
-  doc.topics[0].label = 'Drought (hand edited)';
+  doc.topics[0].label = 'Sarcopenia (hand edited)';
   fs.writeFileSync(topicsPath, JSON.stringify(doc, null, 2));
   const row = addRow();   // base_config_version from the unedited file
   const c = client();
   const { results } = await w.processRows({ rows: [row], topicsPath, client: c, addTask: () => {} });
   assert.equal(results[0].outcome, 'applied');
   const after = topics.loadCanonical(topicsPath);
-  assert.equal(after.topics[0].label, 'Drought (hand edited)');
-  assert.ok(after.topics.some(x => x.id === 'leaf-senescence'));
+  assert.equal(after.topics[0].label, 'Sarcopenia (hand edited)');
+  assert.ok(after.topics.some(x => x.id === 'tendon-aging'));
 });
 
 test('crash after rename, before ack: next run finds the opId in history and only repairs the ack', async (t) => {
@@ -148,7 +148,7 @@ test('ack failure leaves the row accepted; the retry repairs the ack without re-
   const r2 = await w.processRows({ rows: [row], topicsPath, client: c2, addTask: () => {} });
   assert.equal(r2.results[0].outcome, 'ack-repaired');
   assert.equal(c2.acks[0].patch.status, 'applied');
-  assert.equal(topics.loadCanonical(topicsPath).topics.filter(x => x.id === 'leaf-senescence').length, 1);
+  assert.equal(topics.loadCanonical(topicsPath).topics.filter(x => x.id === 'tendon-aging').length, 1);
 });
 
 test('stale target: a fade whose topic changed is acknowledged stale with the reason and creates a task', async (t) => {
@@ -156,7 +156,7 @@ test('stale target: a fade whose topic changed is acknowledged stale with the re
   const doc = topics.loadCanonical(topicsPath);
   const row = fadeRow(doc);
   // The search is rewritten by hand between the monthly run and Sunday.
-  doc.topics.find(x => x.id === 'crop-modeling').searches[0].term = '"crop model"[tiab] AND drought[tiab]';
+  doc.topics.find(x => x.id === 'wearable-activity').searches[0].term = 'accelerometry[tiab] AND "gait speed"[tiab]';
   fs.writeFileSync(topicsPath, JSON.stringify(doc, null, 2));
   const tasks = [];
   const c = client();
@@ -165,19 +165,19 @@ test('stale target: a fade whose topic changed is acknowledged stale with the re
   assert.equal(c.acks[0].patch.status, 'stale');
   assert.match(c.acks[0].patch.error, /changed since validation/);
   assert.deepEqual(tasks, [`Research digest - topic apply stale (${row.id})`]);
-  assert.equal(topics.loadCanonical(topicsPath).topics.find(x => x.id === 'crop-modeling').status, 'active', 'nothing overwritten');
+  assert.equal(topics.loadCanonical(topicsPath).topics.find(x => x.id === 'wearable-activity').status, 'active', 'nothing overwritten');
 });
 
 test('id collision: an add whose topic id now exists is stale, not an overwrite', async (t) => {
   const { topicsPath } = fixture(t);
   const row = addRow();
-  ta.applyToFile({ topicsPath, op: { kind: 'add', draft: { id: 'leaf-senescence', label: 'Manual LS', promptLine: 'p', searches: [] } }, opId: 'manual-x', by: 'admin' });
+  ta.applyToFile({ topicsPath, op: { kind: 'add', draft: { id: 'tendon-aging', label: 'Manual TA', promptLine: 'p', searches: [] } }, opId: 'manual-x', by: 'admin' });
   const c = client();
   const tasks = [];
   const { results } = await w.processRows({ rows: [row], topicsPath, client: c, addTask: (n) => tasks.push(n) });
   assert.equal(results[0].outcome, 'stale');
   assert.match(results[0].reason, /already exists/);
-  assert.equal(topics.loadCanonical(topicsPath).topics.find(x => x.id === 'leaf-senescence').label, 'Manual LS');
+  assert.equal(topics.loadCanonical(topicsPath).topics.find(x => x.id === 'tendon-aging').label, 'Manual TA');
   assert.equal(tasks.length, 1);
 });
 
@@ -191,8 +191,8 @@ test('two accepted rows apply in created_at order and accumulate; a fade follows
   assert.deepEqual(results.map(r => r.outcome), ['applied', 'applied']);
   assert.equal(results[1].before, results[0].after, 'the fade starts from the add\'s result');
   const after = topics.loadCanonical(topicsPath);
-  assert.ok(after.topics.some(x => x.id === 'leaf-senescence'));
-  assert.equal(after.topics.find(x => x.id === 'crop-modeling').status, 'fading');
+  assert.ok(after.topics.some(x => x.id === 'tendon-aging'));
+  assert.equal(after.topics.find(x => x.id === 'wearable-activity').status, 'fading');
   assert.equal(topics.buildPubmedSearches(after).length, 14);
   assert.ok(topics.buildScoringPrompt(after).includes(after.fadingHeading));
 });
@@ -225,7 +225,7 @@ test('main: non-canonical --topics is refused without --env test --suggestion-id
   const c = client({ rows: [row] });
   assert.equal(await w.main({ argv: ['node', 'x', '--from-supabase', '--env', 'test', '--suggestion-id', row.id, '--topics', topicsPath], topicsPath, client: c, addTask: () => {}, log }), 0);
   assert.equal(c.acks.length, 1);
-  assert.ok(topics.loadCanonical(topicsPath).topics.some(x => x.id === 'leaf-senescence'));
+  assert.ok(topics.loadCanonical(topicsPath).topics.some(x => x.id === 'tendon-aging'));
   // Production worker against the canonical path with Supabase down: task + exit 0, nothing applied.
   const tasks = [];
   const down = { accepted: async () => { throw new Error('Supabase GET /rest/v1/topic_suggestions: timeout after 30000 ms'); }, ack: async () => { throw new Error('never'); } };

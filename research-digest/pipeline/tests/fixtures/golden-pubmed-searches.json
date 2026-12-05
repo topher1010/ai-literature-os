@@ -1,54 +1,54 @@
 [
   {
-    "label": "Drought signalling",
-    "term": "(drought[tiab] OR \"water deficit\"[tiab]) AND (signaling[tiab] OR signalling[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab])"
+    "label": "Sarcopenia",
+    "term": "sarcopenia[tiab] OR sarcopenic[tiab] OR dynapenia[tiab]"
   },
   {
-    "label": "ABA receptors",
-    "term": "\"abscisic acid receptor\"[tiab] OR \"abscisic acid receptors\"[tiab] OR PYR1[tiab] OR \"PYR/PYL\"[tiab]"
+    "label": "Muscle mass and strength in aging",
+    "term": "(\"muscle mass\"[tiab] OR \"muscle strength\"[tiab] OR \"muscle atrophy\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])"
   },
   {
-    "label": "Guard cells",
-    "term": "\"guard cell\"[tiab] OR \"guard cells\"[tiab]"
+    "label": "Resistance training in older adults",
+    "term": "(\"resistance training\"[tiab] OR \"resistance exercise\"[tiab] OR \"strength training\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])"
   },
   {
-    "label": "Stomatal development",
-    "term": "\"stomatal development\"[tiab] OR \"stomatal density\"[tiab]"
+    "label": "Muscle hypertrophy",
+    "term": "(\"muscle hypertrophy\"[tiab] OR \"skeletal muscle hypertrophy\"[tiab]) AND (exercise[tiab] OR training[tiab] OR loading[tiab])"
   },
   {
-    "label": "Root hydraulics",
-    "term": "(\"root hydraulic\"[tiab] OR aquaporin*[tiab]) AND (plant*[tiab] OR root*[tiab])"
+    "label": "Skeletal muscle mitochondria",
+    "term": "\"skeletal muscle\"[tiab] AND (mitochondria[tiab] OR mitochondrial[tiab]) AND (aging[tiab] OR ageing[tiab] OR exercise[tiab])"
   },
   {
-    "label": "Water use efficiency",
-    "term": "\"water use efficiency\"[tiab] AND (crop*[tiab] OR plant*[tiab])"
+    "label": "Mitochondrial adaptation to exercise",
+    "term": "(\"mitochondrial biogenesis\"[tiab] OR mitophagy[tiab]) AND (\"skeletal muscle\"[tiab] OR exercise[tiab])"
   },
   {
-    "label": "Heat stress in crops",
-    "term": "(\"heat stress\"[tiab] OR thermotolerance[tiab]) AND (crop*[tiab] OR wheat[tiab] OR rice[tiab] OR maize[tiab])"
+    "label": "Satellite cells",
+    "term": "(\"satellite cell\"[tiab] OR \"satellite cells\"[tiab] OR \"muscle stem cell\"[tiab] OR \"muscle stem cells\"[tiab]) AND (regeneration[tiab] OR aging[tiab] OR ageing[tiab])"
   },
   {
-    "label": "Salt stress signalling",
-    "term": "(\"salt stress\"[tiab] OR salinity[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab]) NOT (marine[tiab] OR fish[tiab] OR aquaculture[tiab])"
+    "label": "Neuromuscular junction",
+    "term": "(\"neuromuscular junction\"[tiab] OR \"motor unit\"[tiab] OR denervation[tiab]) AND (aging[tiab] OR ageing[tiab] OR sarcopenia[tiab])"
   },
   {
-    "label": "Calcium waves",
-    "term": "(\"calcium wave\"[tiab] OR \"calcium waves\"[tiab] OR \"ROS wave\"[tiab]) AND plant*[tiab]"
+    "label": "Disuse atrophy",
+    "term": "(\"disuse atrophy\"[tiab] OR \"bed rest\"[tiab] OR immobilization[tiab] OR immobilisation[tiab] OR unloading[tiab]) AND muscle[tiab]"
   },
   {
-    "label": "Crop yield modeling",
-    "term": "(\"crop model\"[tiab] OR \"crop models\"[tiab] OR \"yield model\"[tiab]) AND (drought[tiab] OR heat[tiab])"
+    "label": "Accelerometry in older adults",
+    "term": "(accelerometer*[tiab] OR accelerometry[tiab] OR wearable*[tiab]) AND (\"physical function\"[tiab] OR \"muscle strength\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])"
   },
   {
-    "label": "Stress phenotyping",
-    "term": "(phenotyping[tiab] OR phenomics[tiab]) AND (drought[tiab] OR \"abiotic stress\"[tiab])"
+    "label": "Muscle quality imaging",
+    "term": "(\"muscle quality\"[tiab] OR \"muscle ultrasound\"[tiab] OR \"muscle MRI\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab])"
   },
   {
-    "label": "Stress-immunity crosstalk",
-    "term": "\"abiotic stress\"[tiab] AND (immunity[tiab] OR pathogen*[tiab]) AND plant*[tiab]"
+    "label": "Inflammaging and muscle",
+    "term": "(inflammaging[tiab] OR \"chronic inflammation\"[tiab] OR \"interleukin-6\"[tiab]) AND (\"skeletal muscle\"[tiab] OR sarcopenia[tiab])"
   },
   {
-    "label": "Root microbiome and drought",
-    "term": "(\"root microbiome\"[tiab] OR rhizosphere[tiab] OR \"plant growth-promoting\"[tiab]) AND (drought[tiab] OR \"water deficit\"[tiab])"
+    "label": "Muscle power in older adults",
+    "term": "(\"muscle power\"[tiab] OR \"rate of force development\"[tiab] OR \"power training\"[tiab]) AND (aging[tiab] OR ageing[tiab] OR older[tiab] OR elderly[tiab])"
   }
 ]

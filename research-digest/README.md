@@ -37,7 +37,7 @@ research-digest/
    for f in prompts/*.example.txt; do cp "$f" "${f%.example.txt}.txt"; done
    cp data/seed-pmids.example.json data/seed-pmids.json
    ```
-   Edit each for your field. `topics.json` matters most: who you are, one topic per research interest with a prompt line (what counts, what is LOW relevance) and its PubMed searches, and calibration examples from your own field. The shipped example is a fictional plant stress physiologist; replace all of it. After this first edit, change topics only with `scripts/topic-check.js` and `scripts/topic-apply.js` (see [Adding a topic](pipeline/README.md#adding-a-topic)).
+   Edit each for your field. `topics.json` matters most: who you are, one topic per research interest with a prompt line (what counts, what is LOW relevance) and its PubMed searches, and calibration examples from your own field. The shipped example is a fictional exercise physiologist who studies muscle aging; replace all of it. After this first edit, change topics only with `scripts/topic-check.js` and `scripts/topic-apply.js` (see [Adding a topic](pipeline/README.md#adding-a-topic)).
 3. **Build the profile:** `node pipeline/scripts/build-profile.js` (one-time).
 4. **Environment:** put `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `OPENROUTER_API_KEY` and `CLAUDE_BIN` in `~/.config/ai-literature-os.env` (full list in the pipeline README).
 5. **Frontend:** replace `YOUR_SUPABASE_URL` and `YOUR_SUPABASE_ANON_KEY` in `frontend/app.js`, `library.js` and `grants.js`. Deploy to Vercel; set `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `DIGEST_ADMIN_PASSWORD` (and optionally `TOPIC_SUGGESTIONS_ENV=test` on Preview).

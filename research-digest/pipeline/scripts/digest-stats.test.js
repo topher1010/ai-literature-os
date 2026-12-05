@@ -82,17 +82,17 @@ test('saveEventStats separates click events from unique and newly saved papers',
 
 test('classifyMisses sorts vault papers by how far they got in the digest', () => {
   const digest = [
-    { paper_id: 'pmid_1', pmid: '1', sonnet_relevance: 6.5, source: 'PubMed: Drought signalling' },
+    { paper_id: 'pmid_1', pmid: '1', sonnet_relevance: 6.5, source: 'PubMed: Sarcopenia' },
     { paper_id: 'pmid_2', pmid: '2', sonnet_relevance: 3.5, source: 'Journal: Cell Reports' },
   ];
   const papers = ['1', '2', '3', '4', '5'].map(pmid => ({ pmid, file: `p${pmid}.md`, entrez: '2026-10-01' }));
   const m = classifyMisses({
     papers, digest, savedIds: new Set(['pmid_1']), seenPmids: new Set(['1', '2', '3']),
-    searchHits: new Map([['4', ['PubMed: Guard cells']]]),
+    searchHits: new Map([['4', ['PubMed: Satellite cells']]]),
   });
   assert.deepEqual(m.shown.map(p => [p.pmid, p.saved]), [['1', true]]);
   assert.deepEqual(m.belowDisplay.map(p => [p.pmid, p.relevance]), [['2', 3.5]]);
   assert.deepEqual(m.belowStore.map(p => p.pmid), ['3']);
-  assert.deepEqual(m.neverFetchedMatched.map(p => [p.pmid, p.searches]), [['4', ['PubMed: Guard cells']]]);
+  assert.deepEqual(m.neverFetchedMatched.map(p => [p.pmid, p.searches]), [['4', ['PubMed: Satellite cells']]]);
   assert.deepEqual(m.neverFetchedNoSearch.map(p => p.pmid), ['5']);
 });

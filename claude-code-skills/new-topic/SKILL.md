@@ -30,7 +30,7 @@ Environment for the check: `set -a; source ~/.config/ai-literature-os.env; set +
      "calibration": [ "\"Example title\" -> Relevance: 7.0, Surprise: 4.0" ] }
    ```
 
-   - **Use the field's own vocabulary.** Papers often avoid the headline term: a "drought tolerance" topic shows up as "water deficit" in field trials and "osmotic stress" in physiology. Run vault searches (`mcp__qmd__search`, `mcp__qmd__vector_search`) on the anchors' key findings and read two or three abstracts for the terms they actually use.
+   - **Use the field's own vocabulary.** Papers often avoid the headline term: a "sarcopenia" topic shows up as "age-related muscle loss" or "dynapenia" in clinical papers and as "muscle atrophy in aged mice" in animal work. Run vault searches (`mcp__qmd__search`, `mcp__qmd__vector_search`) on the anchors' key findings and read two or three abstracts for the terms they actually use.
    - **Prefer a broader search and let the prompt line filter.** Search terms rarely separate the work you want from adjacent work cleanly, and an exclusion can remove exactly the paper you care about. Put explicit inclusion and exclusion wording in the prompt line instead.
    - **A search needs a prompt line.** For an active topic, a search without one is refused: its papers would score low and be marked seen forever. A prompt line with no search is allowed (the bullet shapes scoring of papers other searches find).
    - Search labels must be unique across `topics.json`.

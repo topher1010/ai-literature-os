@@ -3,11 +3,11 @@
   "pubmed_reldays": 10,
   "pubmed_max": 500,
   "journal_sweeps": [
-    { "label": "Plant Cell", "journal": "\"Plant cell\"[journal]" },
-    { "label": "J Exp Bot", "journal": "\"J Exp Bot\"[ta]" }
+    { "label": "Skeletal Muscle", "journal": "\"Skeletal muscle\"[journal]" },
+    { "label": "JCSM", "journal": "\"J Cachexia Sarcopenia Muscle\"[ta]" }
   ],
   "keyword_tiers": {
-    "high": ["drought", "abscisic acid", "~aba", "guard cell", "stomata"],
-    "medium": ["plant", "arabidopsis", "root", "water use"]
+    "high": ["sarcopenia", "satellite cell", "resistance training", "neuromuscular junction", "~nmj"],
+    "medium": ["skeletal muscle", "older adults", "exercise", "aging"]
   }
 }

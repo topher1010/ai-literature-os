@@ -110,20 +110,20 @@ test('baselineCandidates: mean of the last 4 weekly runs, skipping backfill runs
 test('draftDocument inserts the draft as an active topic with new search orders and validates', () => {
   const doc = topics.loadCanonical(GOLDEN_TOPICS);
   const { doc: next, topic } = tc.draftDocument(doc, {
-    id: 'leaf-senescence', label: 'Leaf senescence', promptLine: 'Leaf senescence under stress.',
-    searches: [{ label: 'Leaf senescence', term: '"leaf senescence"[tiab]' }], calibration: ['"Leaf yellowing under drought" -> Relevance: 6.0, Surprise: 4.0'],
+    id: 'tendon-aging', label: 'Tendon aging', promptLine: 'Tendon aging under loading.',
+    searches: [{ label: 'Tendon aging', term: '"tendon stiffness"[tiab]' }], calibration: ['"Tendon stiffness after detraining" -> Relevance: 6.0, Surprise: 4.0'],
   });
   assert.equal(next.topics.length, doc.topics.length + 1);
   assert.equal(topic.searches[0].order, 14);
   const prompt = topics.buildScoringPrompt(next);
-  assert.ok(prompt.includes('- Leaf senescence under stress.'));
-  assert.ok(prompt.includes('Leaf yellowing under drought'));
-  assert.ok(prompt.indexOf('Leaf yellowing under drought') < prompt.indexOf('unrelated bacterial enzyme'));
+  assert.ok(prompt.includes('- Tendon aging under loading.'));
+  assert.ok(prompt.includes('Tendon stiffness after detraining'));
+  assert.ok(prompt.indexOf('Tendon stiffness after detraining') < prompt.indexOf('unrelated bacterial enzyme'));
   assert.equal(topics.buildPubmedSearches(next).length, 14);
   // A draft whose search label collides with an existing one is invalid.
-  assert.throws(() => tc.draftDocument(doc, { id: 'x', label: 'X', promptLine: 'x', searches: [{ label: 'Drought signalling', term: 'a' }] }), /duplicate search label/);
+  assert.throws(() => tc.draftDocument(doc, { id: 'x', label: 'X', promptLine: 'x', searches: [{ label: 'Sarcopenia', term: 'a' }] }), /duplicate search label/);
   // Re-checking a topic that already exists replaces it rather than colliding.
-  const again = tc.draftDocument(next, { id: 'leaf-senescence', label: 'Leaf senescence v2', promptLine: 'v2', searches: [] });
+  const again = tc.draftDocument(next, { id: 'tendon-aging', label: 'Tendon aging v2', promptLine: 'v2', searches: [] });
   assert.equal(again.doc.topics.length, next.topics.length);
 });
 

@@ -147,13 +147,13 @@ Never edit `topics.json` by hand once it is in use. The process:
 1. **Draft** the topic in your own words plus 5 to 15 anchor PMIDs (papers the search must catch). Write `draft.json`:
 
    ```json
-   { "id": "leaf-senescence", "label": "Leaf senescence",
-     "promptLine": "Leaf senescence under stress: mechanism studies are relevant; descriptive field surveys are LOW relevance.",
-     "searches": [ { "label": "Leaf senescence", "term": "\"leaf senescence\"[tiab] AND (stress[tiab] OR drought[tiab])" } ],
+   { "id": "tendon-aging", "label": "Tendon aging",
+     "promptLine": "Tendon aging and adaptation to loading: mechanism and training studies are relevant; injury registry surveys are LOW relevance.",
+     "searches": [ { "label": "Tendon aging", "term": "tendon[tiab] AND (stiffness[tiab] OR loading[tiab]) AND (aging[tiab] OR older[tiab])" } ],
      "calibration": [ "\"Example title\" -> Relevance: 7.0, Surprise: 4.0" ] }
    ```
 
-   Look for the field's own vocabulary (animal or plant work often avoids the headline term). Search terms rarely separate mechanism from epidemiology or surveys; prefer a broader search and let the prompt line do the filtering with explicit "LOW relevance" wording. Search labels must be unique across the file.
+   Look for the field's own vocabulary (clinical and animal work often avoid the headline term: a sarcopenia paper may only say "age-related muscle loss" or "dynapenia"). Search terms rarely separate mechanism from epidemiology or surveys; prefer a broader search and let the prompt line do the filtering with explicit "LOW relevance" wording. Search labels must be unique across the file.
 
 2. **Check it** (about 30 PubMed calls and up to 6 LLM calls):
 
@@ -174,7 +174,7 @@ Never edit `topics.json` by hand once it is in use. The process:
 4. **Optional backfill.** New searches only look forward. To put earlier papers on the digest page, dry-run first and check the count against the 500 cut:
 
    ```bash
-   DIGEST_RUN_DIR=runs/$(date +%Y%m%dT%H%M%S)-backfill node scripts/poll-journals.js --only leaf-senescence --since 2026-08-01
+   DIGEST_RUN_DIR=runs/$(date +%Y%m%dT%H%M%S)-backfill node scripts/poll-journals.js --only tendon-aging --since 2026-08-01
    # then add --commit --score, and run score-with-claude.js papers with the same DIGEST_RUN_DIR
    ```
 

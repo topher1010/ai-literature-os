@@ -4,14 +4,14 @@
   "pubmed_reldays": 10,
   "pubmed_max": 500,
 
-  "_journal_sweep_notes": "Searches window on Entrez date (when the record entered PubMed). Check each sweep returns hits: if the full journal title with [journal] matches nothing, use the MEDLINE abbreviation with [ta] instead (for example \"J Exp Bot\"[ta]). A sweep that silently matches nothing looks exactly like a quiet week.",
+  "_journal_sweep_notes": "Searches window on Entrez date (when the record entered PubMed). Check each sweep returns hits: if the full journal title with [journal] matches nothing, use the MEDLINE abbreviation with [ta] instead (for example \"J Cachexia Sarcopenia Muscle\"[ta]). A sweep that silently matches nothing looks exactly like a quiet week.",
 
   "journal_sweeps": [
-    { "label": "Top journal A", "journal": "\"Plant cell\"[journal]" },
-    { "label": "Top journal B", "journal": "\"J Exp Bot\"[ta]" }
+    { "label": "Top journal A", "journal": "\"Skeletal muscle\"[journal]" },
+    { "label": "Top journal B", "journal": "\"J Cachexia Sarcopenia Muscle\"[ta]" }
   ],
 
-  "_keyword_tier_notes": "Keywords drive the pre-filter score before LLM scoring. A bioRxiv preprint needs a medium or high score to reach the LLM; PubMed search hits are kept at medium or above. Prefix a keyword with '~' for word-boundary matching (use this for 2-4 letter abbreviations that would false-match, e.g. '~aba' so it does not match inside other words). Long-form phrases use simple substring includes().",
+  "_keyword_tier_notes": "Keywords drive the pre-filter score before LLM scoring. A bioRxiv preprint needs a medium or high score to reach the LLM; PubMed search hits are kept at medium or above. Prefix a keyword with '~' for word-boundary matching (use this for 2-4 letter abbreviations that would false-match, e.g. '~nmj' so it does not match inside other words). Long-form phrases use simple substring includes().",
 
   "keyword_tiers": {
     "high": [

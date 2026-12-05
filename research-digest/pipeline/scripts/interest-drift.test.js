@@ -81,8 +81,8 @@ test('cohort(windowDays): window, via filter, digest-save exclusion by PMID or D
 
 test('coverageSearches includes active and fading topics, sweeps, and declined/pending draft searches (not expired snoozes)', () => {
   const doc = topics.loadCanonical(GOLDEN_TOPICS);
-  doc.topics.find(t => t.id === 'crop-modeling').status = 'fading';
-  doc.topics.find(t => t.id === 'stress-immunity').status = 'retired';
+  doc.topics.find(t => t.id === 'wearable-activity').status = 'fading';
+  doc.topics.find(t => t.id === 'inflammaging').status = 'retired';
   const rows = [
     { id: 'r1', kind: 'add', status: 'never', draft: { searches: [{ label: 'Never search', term: 'never[tiab]' }] } },
     { id: 'r2', kind: 'add', status: 'snoozed', snooze_until: '2026-12-01T00:00:00Z', draft: { searches: [{ label: 'Snoozed', term: 'sn[tiab]' }] } },
@@ -90,11 +90,11 @@ test('coverageSearches includes active and fading topics, sweeps, and declined/p
     { id: 'r4', kind: 'add', status: 'applied', draft: { searches: [{ label: 'Applied', term: 'ap[tiab]' }] } },
     { id: 'r5', kind: 'fade', status: 'pending', draft: { searches: [{ label: 'Fade draft', term: 'f[tiab]' }] } },
   ];
-  const s = d.coverageSearches(doc, [{ label: 'J Exp Bot', journal: '"J Exp Bot"[ta]' }], rows, NOW);
+  const s = d.coverageSearches(doc, [{ label: 'JCSM', journal: '"J Cachexia Sarcopenia Muscle"[ta]' }], rows, NOW);
   const labels = s.map(x => x.label);
-  assert.ok(labels.includes('PubMed: Crop yield modeling'), 'fading searches keep running');
-  assert.ok(!labels.includes('PubMed: Stress-immunity crosstalk'), 'retired searches are out');
-  assert.ok(labels.includes('Journal: J Exp Bot'));
+  assert.ok(labels.includes('PubMed: Accelerometry in older adults'), 'fading searches keep running');
+  assert.ok(!labels.includes('PubMed: Inflammaging and muscle'), 'retired searches are out');
+  assert.ok(labels.includes('Journal: JCSM'));
   assert.ok(labels.includes('Draft (never): Never search'));
   assert.ok(labels.includes('Draft (snoozed): Snoozed'));
   assert.ok(!labels.includes('Draft (snoozed): Expired snooze'));
@@ -121,12 +121,12 @@ test('classifyCoverage: covered, uncovered, unknown on error (never uncovered)',
 test('parseClusters reads _topic-*.md, skips bridges, keeps PMIDs', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nav-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, '_topic-seed-dormancy.md'), '# Topic: Seed Dormancy\nGenerated: x | Papers: 3\n\n**P1**\n  PMID 11 | a\n**P2**\n  PMID 12 | b\n**P3**\n  PMID 13 | c\n');
+  fs.writeFileSync(path.join(dir, '_topic-balance-training.md'), '# Topic: Balance Training\nGenerated: x | Papers: 3\n\n**P1**\n  PMID 11 | a\n**P2**\n  PMID 12 | b\n**P3**\n  PMID 13 | c\n');
   fs.writeFileSync(path.join(dir, '_topic-bridges.md'), '# Bridge Papers: Cross-Topic Connectors\n  PMID 11 | PMID 99\n');
   fs.writeFileSync(path.join(dir, '_topic-cache.json'), '{}');
   const c = d.parseClusters(dir);
-  assert.deepEqual([...c.keys()], ['Seed Dormancy']);
-  assert.deepEqual([...c.get('Seed Dormancy').pmids].sort(), ['11', '12', '13']);
+  assert.deepEqual([...c.keys()], ['Balance Training']);
+  assert.deepEqual([...c.get('Balance Training').pmids].sort(), ['11', '12', '13']);
 });
 
 test('groupByClusters: 3 or more uncovered papers in a cluster trigger; papers counted once; below-trigger and unclustered reported', () => {
@@ -204,19 +204,19 @@ test('row builders: op_id is env-scoped; draft_hash is the canonical draft; fade
   assert.equal(row.base_config_version, topics.contentHash(doc));
   assert.equal(row.draft_hash, require('crypto').createHash('sha256').update(topics.canonicalJSON({ label: 'L', promptLine: 'P', searches: [{ label: 'S', term: 't' }] })).digest('hex'));
   assert.equal(row.status, 'pending');
-  const topic = doc.topics.find(t => t.id === 'crop-modeling');
+  const topic = doc.topics.find(t => t.id === 'wearable-activity');
   const frow = d.buildFadeRow({ env: 'production', month: '2026-11', topic, doc, triggerPmids: ['9'], evidence: {} });
-  assert.equal(frow.op_id, 'production:2026-11:fade:crop-modeling');
+  assert.equal(frow.op_id, 'production:2026-11:fade:wearable-activity');
   assert.equal(frow.target_topic_hash, topics.topicHash(topic));
-  assert.equal(frow.topic_id, 'crop-modeling');
+  assert.equal(frow.topic_id, 'wearable-activity');
 });
 
 test('validateDraft normalizes and de-duplicates a Sonnet draft; rejects shapes without a prompt line or search', () => {
   const doc = topics.loadCanonical(GOLDEN_TOPICS);
-  const v = d.validateDraft({ label: ' Leaf senescence ', themeKey: 'Leaf Senescence!', promptLine: '- Line.', searches: [{ label: 'Drought signalling', term: 'x[tiab]' }], calibration: ['bad', '"T" -> Relevance: 6.0, Surprise: 3.0'] }, doc);
-  assert.equal(v.id, 'leaf-senescence');
+  const v = d.validateDraft({ label: ' Tendon aging ', themeKey: 'Tendon Aging!', promptLine: '- Line.', searches: [{ label: 'Sarcopenia', term: 'x[tiab]' }], calibration: ['bad', '"T" -> Relevance: 6.0, Surprise: 3.0'] }, doc);
+  assert.equal(v.id, 'tendon-aging');
   assert.equal(v.promptLine, 'Line.', 'leading bullet stripped');
-  assert.equal(v.searches[0].label, 'Drought signalling (drift)', 'collides with an existing label, renamed');
+  assert.equal(v.searches[0].label, 'Sarcopenia (drift)', 'collides with an existing label, renamed');
   assert.deepEqual(v.calibration, ['"T" -> Relevance: 6.0, Surprise: 3.0']);
   assert.throws(() => d.validateDraft({ label: 'x', searches: [{ label: 'a', term: 'b' }] }, doc), /promptLine/);
   assert.throws(() => d.validateDraft({ label: 'x', promptLine: 'p', searches: [] }, doc), /searches/);
@@ -238,7 +238,7 @@ function fakeIO({ sidecar, rows = [], clusters, esearch, now = NOW, claude, chec
     loadSidecar: () => sidecar,
     loadClusters: () => clusters || new Map(),
     loadTopics: () => topics.loadCanonical(GOLDEN_TOPICS),
-    sweeps: () => [{ label: 'J Exp Bot', journal: '"J Exp Bot"[ta]' }],
+    sweeps: () => [{ label: 'JCSM', journal: '"J Cachexia Sarcopenia Muscle"[ta]' }],
     supabase: {
       saved: async () => saved, digest: async () => digest, dismissed: async () => dismissed,
       suggestions: async () => rows,
@@ -257,7 +257,7 @@ function fakeIO({ sidecar, rows = [], clusters, esearch, now = NOW, claude, chec
 }
 
 const threeUncovered = Object.fromEntries(['101', '102', '103'].map(p => [p, { pmid: p, doi: null, file: `${p}.md`, added: '2026-10-15', via: 'manual', basis: 'intake' }]));
-const aiCluster = new Map([['Seed Dormancy and Germination', { file: '_topic-seed.md', pmids: new Set(['101', '102', '103']) }]]);
+const aiCluster = new Map([['Balance Training and Falls', { file: '_topic-balance.md', pmids: new Set(['101', '102', '103']) }]]);
 
 test('runMonth: a month with nothing to say writes only the drift-runs entry and asks nothing', async () => {
   const { io, written } = fakeIO({ sidecar: { '7': { pmid: '7', doi: null, file: 'x.md', added: '2026-10-15', via: 'manual', basis: 'intake' } }, esearch: async () => ['7'] });
@@ -278,28 +278,28 @@ test('runMonth: not eligible (weekly still running) does nothing at all; a dry r
   assert.equal(r.eligibility.reason, 'weekly-not-finished');
   assert.equal(a.written.driftRuns.length, 0);
   assert.equal(r.cohort, undefined);
-  const b = fakeIO({ sidecar: threeUncovered, clusters: aiCluster, todayReport: unfinished, claude: () => ({ text: JSON.stringify({ label: 'Seed dormancy', themeKey: 'seed-dormancy', promptLine: 'Seed dormancy and germination; seed bank surveys LOW.', searches: [{ label: 'Seed dormancy', term: '"seed dormancy"[tiab]' }], calibration: [] }), models: ['sonnet'], costUsd: 0.1 }) });
+  const b = fakeIO({ sidecar: threeUncovered, clusters: aiCluster, todayReport: unfinished, claude: () => ({ text: JSON.stringify({ label: 'Balance training', themeKey: 'balance-training', promptLine: 'Balance training and fall prevention; fall incidence surveys LOW.', searches: [{ label: 'Balance training', term: '"balance training"[tiab]' }], calibration: [] }), models: ['sonnet'], costUsd: 0.1 }) });
   const dr = await d.runMonth({ io: b.io, env: 'test', dryRun: true });
   assert.equal(dr.suggestions.length, 1);
   assert.equal(dr.suggestions[0].dryRun, true);
-  assert.equal(dr.suggestions[0].op_id, 'test:2026-11:add:seed-dormancy');
+  assert.equal(dr.suggestions[0].op_id, 'test:2026-11:add:balance-training');
   assert.deepEqual(b.written.inserted, []);
   assert.deepEqual(b.written.driftRuns, []);
   assert.deepEqual(b.written.expired, []);
 });
 
 test('runMonth: three uncovered adds in one cluster -> one drafted, checked and published add row with env-scoped op_id', async () => {
-  const claude = () => ({ text: '```json\n' + JSON.stringify({ label: 'Seed dormancy', themeKey: 'seed-dormancy', promptLine: 'Seed dormancy and germination timing; seed bank surveys are LOW.', searches: [{ label: 'Seed dormancy and germination', term: '("seed dormancy"[tiab] OR "seed germination"[tiab]) AND (stress[tiab] OR temperature[tiab])' }], calibration: ['"Warm nights break dormancy early" -> Relevance: 6.0, Surprise: 7.0'] }) + '\n```', models: ['claude-sonnet-5-5'], costUsd: 0.1 });
+  const claude = () => ({ text: '```json\n' + JSON.stringify({ label: 'Balance training', themeKey: 'balance-training', promptLine: 'Balance training and fall prevention in older adults; fall incidence surveys are LOW.', searches: [{ label: 'Balance training and falls', term: '("balance training"[tiab] OR "fall prevention"[tiab]) AND (older[tiab] OR aging[tiab])' }], calibration: ['"Perturbation training cuts falls in older adults" -> Relevance: 6.0, Surprise: 7.0'] }) + '\n```', models: ['claude-sonnet-5-5'], costUsd: 0.1 });
   const { io, written } = fakeIO({ sidecar: threeUncovered, clusters: aiCluster, claude });
   const r = await d.runMonth({ io, env: 'production', dryRun: false });
   assert.deepEqual(r.cohort.uncovered, ['101', '102', '103']);
   assert.equal(r.candidates.length, 1);
   assert.equal(written.inserted.length, 1);
   const row = written.inserted[0];
-  assert.equal(row.op_id, 'production:2026-11:add:seed-dormancy');
+  assert.equal(row.op_id, 'production:2026-11:add:balance-training');
   assert.equal(row.env, 'production');
   assert.deepEqual(row.trigger_pmids, ['101', '102', '103']);
-  assert.equal(row.draft.searches[0].label, 'Seed dormancy and germination');
+  assert.equal(row.draft.searches[0].label, 'Balance training and falls');
   assert.equal(row.evidence.weeklyVolume, 12);
   assert.equal(r.llmCalls, 1, 'one drafting call; the fake check reports no scoring calls');
   assert.equal(written.driftRuns.at(-1).months['2026-11'].suggestions, 1);
@@ -343,34 +343,34 @@ test('runMonth: caps count across re-runs and a resumed month re-inserts the sam
 test('runMonth: fading needs 10 reviewed exposures with no saves and no matching manual adds; expiry of 60-day pending rows', async () => {
   const shownPmids = Array.from({ length: 12 }, (_, i) => String(700 + i));
   const digest = shownPmids.map(p => ({ paper_id: `pmid_${p}`, pmid: p, doi: null, batch: '2026-07-05', added_date: '2026-07-05T09:00:00Z', sonnet_relevance: 5.5 }));
-  const cropTerm = topics.loadCanonical(GOLDEN_TOPICS).topics.find(t => t.id === 'crop-modeling').searches[0].term;
-  const es = async (term, pmids) => term === cropTerm ? pmids.filter(p => shownPmids.includes(p)) : [];
+  const wearTerm = topics.loadCanonical(GOLDEN_TOPICS).topics.find(t => t.id === 'wearable-activity').searches[0].term;
+  const es = async (term, pmids) => term === wearTerm ? pmids.filter(p => shownPmids.includes(p)) : [];
   const old = { id: 'old', kind: 'add', status: 'pending', created_at: '2026-08-01T00:00:00Z', trigger_pmids: [], draft: { searches: [] } };
   const a = fakeIO({ sidecar: {}, digest, dismissed: [{ batch: '2026-07-05' }], esearch: es, rows: [old] });
   const r = await d.runMonth({ io: a.io, env: 'test', dryRun: false });
-  const crop = r.fading.find(f => f.topic === 'crop-modeling');
-  assert.equal(crop.exposures, 12);
-  assert.equal(crop.fade, true);
+  const wear = r.fading.find(f => f.topic === 'wearable-activity');
+  assert.equal(wear.exposures, 12);
+  assert.equal(wear.fade, true);
   assert.equal(a.written.inserted.length, 1);
-  assert.equal(a.written.inserted[0].op_id, 'test:2026-11:fade:crop-modeling');
-  assert.equal(a.written.inserted[0].topic_id, 'crop-modeling');
+  assert.equal(a.written.inserted[0].op_id, 'test:2026-11:fade:wearable-activity');
+  assert.equal(a.written.inserted[0].topic_id, 'wearable-activity');
   assert.deepEqual(a.written.expired, ['old']);
-  assert.ok(r.fading.find(f => f.topic === 'hormone-crosstalk').reason.includes('no searches'));
-  assert.ok(r.fading.find(f => f.topic === 'root-microbiome').reason.includes('window'), 'a topic added 2026-10-29 has a short window');
+  assert.ok(r.fading.find(f => f.topic === 'physical-function').reason.includes('no searches'));
+  assert.ok(r.fading.find(f => f.topic === 'muscle-power').reason.includes('window'), 'a topic added 2026-10-29 has a short window');
   // A 120-day-old manual add matching the topic prevents the fade.
   const manual = { '650': { pmid: '650', doi: null, file: 'm.md', added: isoDaysAgo(120), via: 'manual', basis: 'intake' } };
-  const es2 = async (term, pmids) => term === cropTerm ? pmids.filter(p => shownPmids.includes(p) || p === '650') : [];
+  const es2 = async (term, pmids) => term === wearTerm ? pmids.filter(p => shownPmids.includes(p) || p === '650') : [];
   const b = fakeIO({ sidecar: manual, digest, dismissed: [{ batch: '2026-07-05' }], esearch: es2 });
   const r2 = await d.runMonth({ io: b.io, env: 'test', dryRun: false });
-  assert.match(r2.fading.find(f => f.topic === 'crop-modeling').reason, /manual add/);
+  assert.match(r2.fading.find(f => f.topic === 'wearable-activity').reason, /manual add/);
   assert.deepEqual(b.written.inserted, []);
   // Saved paper among the exposures -> keep; not-dismissed batches do not count as reviewed.
   const c = fakeIO({ sidecar: {}, digest, dismissed: [{ batch: '2026-07-05' }], esearch: es, saved: [{ paper_id: '700', pmid: '700' }] });
   const r3 = await d.runMonth({ io: c.io, env: 'test', dryRun: false });
-  assert.match(r3.fading.find(f => f.topic === 'crop-modeling').reason, /saved/);
+  assert.match(r3.fading.find(f => f.topic === 'wearable-activity').reason, /saved/);
   const e = fakeIO({ sidecar: {}, digest, dismissed: [], esearch: es });
   const r4 = await d.runMonth({ io: e.io, env: 'test', dryRun: false });
-  assert.match(r4.fading.find(f => f.topic === 'crop-modeling').reason, /0 reviewed exposures/);
+  assert.match(r4.fading.find(f => f.topic === 'wearable-activity').reason, /0 reviewed exposures/);
 });
 
 function isoDaysAgo(n) { const x = new Date(NOW); x.setDate(x.getDate() - n); return x.toISOString().slice(0, 10); }
@@ -380,7 +380,7 @@ test('formatReport renders a full report', async () => {
   const r = await d.runMonth({ io, env: 'test', dryRun: true, noLlm: true });
   const text = d.formatReport(r);
   assert.match(text, /DRY RUN/);
-  assert.match(text, /cluster "Seed Dormancy and Germination": 101, 102, 103/);
+  assert.match(text, /cluster "Balance Training and Falls": 101, 102, 103/);
   assert.match(text, /would draft and check/);
   assert.match(text, /None: nothing to ask this month/);
 });

@@ -24,9 +24,9 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 // prompt or the search set is rendered; that is a scoring or discovery change,
 // not a refactor. Regenerate the fixtures only on purpose.
 const GOLDEN = {
-  scoringPrompt: '48297322c04c',
-  pubmedSearches: '745c96cca40b',
-  topicsContent: 'b6ac798904c1',
+  scoringPrompt: '6e806c59914e',
+  pubmedSearches: 'f76e0ae1d196',
+  topicsContent: '1215326b1f40',
 };
 
 function tmpdir() {
@@ -109,19 +109,19 @@ test('ordering: bullets follow topics[] order, searches follow integer order acr
 
 test('lifecycle: fading keeps searches and calibration under the fading heading; retired drops everything', () => {
   const doc = canonicalDoc();
-  const rm = doc.topics.find(t => t.id === 'root-microbiome');
+  const rm = doc.topics.find(t => t.id === 'muscle-power');
   rm.status = 'fading';
   let prompt = topics.buildScoringPrompt(doc);
   assert.ok(prompt.includes(`\n${doc.fadingHeading}\n  - ${rm.promptLine}`));
   assert.ok(prompt.includes(rm.calibration[0]));
-  assert.ok(topics.buildPubmedSearches(doc).some(s => s.label === 'Root microbiome and drought'));
+  assert.ok(topics.buildPubmedSearches(doc).some(s => s.label === 'Muscle power in older adults'));
   assert.ok(prompt.indexOf(doc.fadingHeading) > prompt.indexOf('FOCUS AREAS:') && prompt.indexOf(doc.fadingHeading) < prompt.indexOf('SCORING DIMENSIONS'));
 
   rm.status = 'retired';
   prompt = topics.buildScoringPrompt(doc);
-  assert.ok(!prompt.includes('Root microbiome effects'));
+  assert.ok(!prompt.includes('Muscle power and rate of force development'));
   assert.ok(!prompt.includes(doc.fadingHeading));
-  assert.ok(!topics.buildPubmedSearches(doc).some(s => s.label === 'Root microbiome and drought'));
+  assert.ok(!topics.buildPubmedSearches(doc).some(s => s.label === 'Muscle power in older adults'));
   assert.equal(topics.buildPubmedSearches(doc).length, 12);
 });
 
@@ -229,7 +229,7 @@ test('metadata-only changes leave both versions untouched; a search change moves
   doc.topics[0].origin = 'manual';
   assert.equal(topics.scoringVersion(topics.buildScoringPrompt(doc), sp.CONFIG), base.scoring);
   assert.equal(topics.discoveryVersion(topics.buildPubmedSearches(doc), sweeps), base.discovery);
-  doc.topics[0].searches[0].term = 'drought[tiab] OR "water stress"[tiab]';
+  doc.topics[0].searches[0].term = 'sarcopenia[tiab] OR "muscle wasting"[tiab]';
   assert.equal(topics.scoringVersion(topics.buildScoringPrompt(doc), sp.CONFIG), base.scoring);
   assert.notEqual(topics.discoveryVersion(topics.buildPubmedSearches(doc), sweeps), base.discovery);
 });
@@ -249,15 +249,15 @@ test('loadForRun snapshots on first use and later consumers read the snapshot ev
   const pollPrompt = topics.buildScoringPrompt(first);
 
   // The config changes between the poll and the score step (a hand edit or an apply).
-  doc.topics = doc.topics.filter(x => x.id !== 'root-microbiome');
+  doc.topics = doc.topics.filter(x => x.id !== 'muscle-power');
   writeDoc(dir, doc, 'config.json');
 
   const second = topics.loadForRun({ configPath, runDir });
   assert.equal(topics.buildScoringPrompt(second), pollPrompt, 'score step uses the snapshot, not the changed file');
-  assert.ok(topics.buildScoringPrompt(second).includes('Root microbiome effects'));
+  assert.ok(topics.buildScoringPrompt(second).includes('Muscle power and rate of force development'));
   // The writer entry point sees the latest canonical file and never touches the snapshot.
   const canonical = topics.loadCanonical(configPath);
-  assert.ok(!topics.buildScoringPrompt(canonical).includes('Root microbiome effects'));
+  assert.ok(!topics.buildScoringPrompt(canonical).includes('Muscle power and rate of force development'));
   assert.equal(topics.buildScoringPrompt(topics.loadForRun({ configPath, runDir })), pollPrompt);
 });
 

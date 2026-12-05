@@ -34,7 +34,7 @@ test('405 for POST', async (t) => {
 test('returns at most 2 pending rows for the server-side env, adds before fades, with no-store', async (t) => {
   const rows = [
     { id: 'a', kind: 'add', theme_key: 'x', draft: { label: 'X <b>', promptLine: 'p', searches: [] }, draft_hash: 'h', trigger_pmids: ['1'], evidence: { weeklyVolume: 6 }, status: 'pending', created_at: '2026-11-01T00:00:00Z' },
-    { id: 'f', kind: 'fade', topic_id: 'crop-modeling', draft: { label: 'L' }, draft_hash: 'g', trigger_pmids: null, evidence: null, status: 'pending', created_at: '2026-11-01T00:00:00Z' },
+    { id: 'f', kind: 'fade', topic_id: 'wearable-activity', draft: { label: 'L' }, draft_hash: 'g', trigger_pmids: null, evidence: null, status: 'pending', created_at: '2026-11-01T00:00:00Z' },
   ];
   const db = stubSupabase(t).on('GET', TABLE, { status: 200, body: rows });
   process.env.TOPIC_SUGGESTIONS_ENV = 'test';

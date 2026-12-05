@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const { renderSuggestionCard, decisionText, escape } = require('./topic-card');
 
 const addRow = {
-  id: '11111111-2222-3333-4444-555555555555', kind: 'add', theme_key: 'root-microbiome', draft_hash: 'a'.repeat(64),
-  draft: { label: 'Root microbiome <assembly>', promptLine: 'Roots & microbes; "surveys" LOW.', searches: [{ label: 'Root <mic>', term: '"root microbiome*"[tiab] AND (assembly[tiab])' }] },
+  id: '11111111-2222-3333-4444-555555555555', kind: 'add', theme_key: 'tendon-aging', draft_hash: 'a'.repeat(64),
+  draft: { label: 'Tendon aging <loading>', promptLine: 'Tendons & loading; "registries" LOW.', searches: [{ label: 'Tendon <age>', term: '"tendon stiffness*"[tiab] AND (aging[tiab])' }] },
   trigger_pmids: ['1', '2', '3', '4'],
   evidence: {
     papers: [{ pmid: '1', title: 'Paper <script>alert(1)</script>' }, { pmid: '2', title: 'Second' }, { pmid: '3' }, { pmid: 'not-a-pmid', title: 'Odd' }],
@@ -17,11 +17,11 @@ const addRow = {
 
 test('add card: headline numbers, buttons, and every string escaped', () => {
   const html = renderSuggestionCard(addRow, escape);
-  assert.match(html, /You’ve added <strong>4<\/strong> papers on <strong>Root microbiome &lt;assembly&gt;<\/strong> that no search covers\. Add a weekly search\? About 6 papers a week; in a sample of 45, 3 would have shown at 4\.5 or above\./);
+  assert.match(html, /You’ve added <strong>4<\/strong> papers on <strong>Tendon aging &lt;loading&gt;<\/strong> that no search covers\. Add a weekly search\? About 6 papers a week; in a sample of 45, 3 would have shown at 4\.5 or above\./);
   assert.ok(!html.includes('<script>'), 'script tag escaped');
   assert.match(html, /Paper &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(html, /Roots &amp; microbes; &quot;surveys&quot; LOW\./);
-  assert.match(html, /<code>&quot;root microbiome\*&quot;\[tiab\] AND \(assembly\[tiab\]\)<\/code>/);
+  assert.match(html, /Tendons &amp; loading; &quot;registries&quot; LOW\./);
+  assert.match(html, /<code>&quot;tendon stiffness\*&quot;\[tiab\] AND \(aging\[tiab\]\)<\/code>/);
   assert.match(html, /Top &quot;quoted&quot;/);
   assert.match(html, /data-action="add"/);
   assert.match(html, /data-action="not-now"/);
@@ -35,11 +35,11 @@ test('add card: headline numbers, buttons, and every string escaped', () => {
 
 test('fade card: reviewed count and months, Fade/Keep/Never ask', () => {
   const html = renderSuggestionCard({
-    id: 'f', kind: 'fade', topic_id: 'crop-modeling', draft_hash: 'b'.repeat(64),
-    draft: { label: 'Crop & yield', promptLine: 'x', searches: [{ label: 'L', term: 't' }] },
+    id: 'f', kind: 'fade', topic_id: 'wearable-activity', draft_hash: 'b'.repeat(64),
+    draft: { label: 'Wearables & activity', promptLine: 'x', searches: [{ label: 'L', term: 't' }] },
     trigger_pmids: ['7'], evidence: { exposures: 12, window: { days: 183 }, examples: [] },
   });
-  assert.match(html, /No saves on <strong>Crop &amp; yield<\/strong> across 12 reviewed papers in 6 months\. Move it to lower priority\?/);
+  assert.match(html, /No saves on <strong>Wearables &amp; activity<\/strong> across 12 reviewed papers in 6 months\. Move it to lower priority\?/);
   assert.match(html, />Fade</);
   assert.match(html, />Keep</);
   assert.match(html, />Never ask</);
