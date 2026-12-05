@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 2410" role="img" aria-labelledby="t d">
+  <title id="t">ai-literature-os architecture</title>
+  <desc id="d">Detailed architecture in the same three parts as the overview, top to bottom. Intake pipeline: convert-vault.py (PDFs via Docling), the /add-papers skill with add-paper.py (PMID, DOI, bioRxiv, --html publisher pages, extract-mhtml.py for saved pages), and the weekly research digest (bin/research-digest.sh: topic-apply.js, poll-journals.js, poll-grants.js, score-with-claude.js, Supabase and the digest page, whose saved papers are imported with add-paper.py). Nightly, sync-vault.sh enriches (convert-vault.py, check-duplicates.py, enrich-paper.py, enrich-llm.py, upgrade-stubs.py, upgrade-preprints.py), tags (integrate-paper.sh), embeds (qmd-openrouter.sh) and clusters and indexes (relate-papers.sh, cluster-vault-graph.py, generate-index.py, paperqa-index.py). Science Vault: $VAULT_DIR holds one markdown file per paper with a full-text ladder that only moves up (abstract-only, PDF, publisher HTML, JATS); $NAV_DIR holds _index.md, _topic-*.md, _related-papers.json, _added-dates.json, _organism-facet.json and paperqa-index/. Monthly, interest-drift.js reads recent adds and topic maps and proposes new digest topics, applied by topic-apply.js in the next weekly run. Grounded thinking: /science-search (QMD, pubmed-helper.py), /deep-synthesis (pqa-query.sh, PaperQA2), /critique and /consensus-check, brainstorming and /new-topic; the vault librarian (run-vault-librarian.sh, vault-health-collect.sh, vault-librarian.md) checks the pipeline on Tuesdays and Fridays.</desc>
+  <style>
+    .s { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  </style>
+  <defs>
+    <marker id="ah-intake" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1.5,1.5 L10.5,6 L1.5,10.5 L4,6 Z" fill="#2A8378"/></marker>
+    <marker id="ah-vault" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1.5,1.5 L10.5,6 L1.5,10.5 L4,6 Z" fill="#5B50C2"/></marker>
+    <marker id="ah-think" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1.5,1.5 L10.5,6 L1.5,10.5 L4,6 Z" fill="#AD5620"/></marker>
+  </defs>
+
+  <!-- Background panel: solid, so the diagram reads the same on light and dark pages -->
+  <rect class="panel" x="0.75" y="0.75" width="1198.5" height="2408.5" rx="26" fill="#FBFAF7" stroke="#DCD7CC" stroke-width="1.5"/>
+
+  <!-- 1. Intake pipeline -->
+  <rect class="band" x="64" y="40" width="1072" height="1084" rx="22" fill="#EBF4F2"/>
+  <text x="92" y="100" class="s" font-size="25" fill="#0E6B63" font-weight="700">
+    <tspan x="92">Intake</tspan>
+    <tspan x="92" dy="31">pipeline</tspan>
+  </text>
+  <text x="92" y="167" class="s" font-size="17" fill="#4E5661">
+    <tspan x="92">Three ways in, then</tspan>
+    <tspan x="92" dy="24">a nightly run finishes</tspan>
+    <tspan x="92" dy="24">every paper in place</tspan>
+  </text>
+  <g>
+    <rect class="box" x="340" y="68" width="330" height="170" rx="14" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="360" y="110" class="s" font-size="19" fill="#1F2328" font-weight="700">PDF conversion</text>
+    <text x="360" y="140" class="m" font-size="17" fill="#1F2328">convert-vault.py</text>
+    <text x="360" y="168" class="s" font-size="17" fill="#4E5661">
+      <tspan x="360"><tspan fill="#4E5661">PDF or DOCX from </tspan><tspan class="m">$SOURCE_DIR</tspan></tspan>
+      <tspan x="360" dy="25">to markdown with Docling, as</tspan>
+      <tspan x="360" dy="25">step 1 of the nightly sync</tspan>
+    </text>
+  </g>
+  <g>
+    <rect class="box" x="340" y="262" width="330" height="214" rx="14" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="360" y="304" class="m" font-size="19" fill="#1F2328" font-weight="700">/add-papers</text>
+    <text x="360" y="334" class="m" font-size="17" fill="#1F2328">add-paper.py</text>
+    <text x="360" y="362" class="s" font-size="17" fill="#4E5661">
+      <tspan x="360">PMID, DOI or bioRxiv URL; takes</tspan>
+      <tspan x="360" dy="25">PMC full text when it exists</tspan>
+    </text>
+    <text x="360" y="416" class="s" font-size="17" fill="#1F2328">
+      <tspan x="360"><tspan class="m">--html URL</tspan><tspan fill="#4E5661" dx="9">publisher page</tspan></tspan>
+      <tspan x="360" dy="30"><tspan class="m">extract-mhtml.py</tspan><tspan fill="#4E5661" dx="9">saved page</tspan></tspan>
+    </text>
+  </g>
+  <g>
+    <rect class="box" x="340" y="540" width="330" height="556" rx="14" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="360" y="582" class="s" font-size="19" fill="#1F2328" font-weight="700">Research digest</text>
+    <text x="650" y="582" class="s" font-size="17" fill="#0E6B63" font-weight="700" text-anchor="end" letter-spacing="0.6">WEEKLY</text>
+    <text x="360" y="612" class="m" font-size="17" fill="#1F2328">bin/research-digest.sh</text>
+    <path class="rail" d="M366,636 L366,895" fill="none" stroke="#9DCBC3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="366" cy="641" r="4" fill="#2A8378"/>
+    <text x="380" y="646" class="m" font-size="17" fill="#1F2328">topic-apply.js</text>
+    <text x="380" y="671" class="s" font-size="17" fill="#4E5661">Step 0: applies accepted topics</text>
+    <circle cx="366" cy="701" r="4" fill="#2A8378"/>
+    <text x="380" y="706" class="m" font-size="17" fill="#1F2328">poll-journals.js</text>
+    <text x="380" y="731" class="s" font-size="17" fill="#4E5661">
+      <tspan x="380">PubMed + bioRxiv, ranked by</tspan>
+      <tspan x="380" dy="25">embedding against your profile</tspan>
+    </text>
+    <circle cx="366" cy="786" r="4" fill="#2A8378"/>
+    <text x="380" y="791" class="m" font-size="17" fill="#1F2328">poll-grants.js</text>
+    <text x="380" y="816" class="s" font-size="17" fill="#4E5661">NIH Reporter, new awards</text>
+    <circle cx="366" cy="846" r="4" fill="#2A8378"/>
+    <text x="380" y="851" class="m" font-size="17" fill="#1F2328">score-with-claude.js</text>
+    <text x="380" y="876" class="s" font-size="17" fill="#4E5661">
+      <tspan x="380">scores each paper against</tspan>
+      <tspan x="380" dy="25"><tspan class="m">config/topics.json</tspan></tspan>
+    </text>
+    <text x="360" y="944" class="s" font-size="17" fill="#4E5661">
+      <tspan x="360"><tspan font-weight="700" fill="#1F2328">Supabase + digest page</tspan></tspan>
+      <tspan x="360" dy="25">Save queues a paper for the vault</tspan>
+    </text>
+    <text x="360" y="1024" class="m" font-size="17" fill="#1F2328">interest-drift.js</text>
+    <text x="650" y="1024" class="s" font-size="17" fill="#0E6B63" font-weight="700" text-anchor="end" letter-spacing="0.6">MONTHLY</text>
+    <text x="360" y="1049" class="s" font-size="17" fill="#4E5661">
+      <tspan x="360">turns your recent adds into</tspan>
+      <tspan x="360" dy="25">topic cards on the digest page</tspan>
+    </text>
+  </g>
+  <g>
+    <rect class="box" x="726" y="68" width="382" height="1028" rx="14" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="746" y="110" class="m" font-size="19" fill="#1F2328" font-weight="700">sync-vault.sh</text>
+    <text x="1088" y="110" class="s" font-size="17" fill="#0E6B63" font-weight="700" text-anchor="end" letter-spacing="0.6">NIGHTLY</text>
+    <text x="746" y="140" class="s" font-size="17" fill="#4E5661">each step logs and carries on</text>
+    <g>
+      <rect class="box" x="742" y="976" width="350" height="104" rx="10" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <text x="758" y="1012" class="s" font-size="17" fill="#4E5661">
+        <tspan x="758"><tspan font-weight="700" fill="#1F2328">LLM steps:</tspan><tspan class="m" dx="8">claude -p</tspan></tspan>
+        <tspan x="758" dy="25">with zero tools; paper text is</tspan>
+        <tspan x="758" dy="25">wrapped as untrusted content</tspan>
+      </text>
+    </g>
+    <g>
+      <rect class="box" x="742" y="172" width="350" height="232" rx="10" fill="#EBF4F2" stroke="#D9ECE8" stroke-width="1.5"/>
+      <text x="758" y="206" class="s" font-size="17" fill="#0E6B63" font-weight="700">Enrich</text>
+      <text x="1076" y="206" class="s" font-size="17" fill="#4E5661" text-anchor="end">PubMed, PMC, Europe PMC</text>
+      <text x="758" y="236" class="m" font-size="17" fill="#1F2328">convert-vault.py</text>
+      <text x="1076" y="236" class="s" font-size="17" fill="#4E5661" text-anchor="end">Docling</text>
+      <text x="758" y="266" class="m" font-size="17" fill="#1F2328">check-duplicates.py</text>
+      <text x="1076" y="266" class="s" font-size="17" fill="#4E5661" text-anchor="end">runs twice</text>
+      <text x="758" y="296" class="m" font-size="17" fill="#1F2328">enrich-paper.py</text>
+      <text x="1076" y="296" class="s" font-size="17" fill="#4E5661" text-anchor="end">PubMed metadata</text>
+      <text x="758" y="326" class="m" font-size="17" fill="#1F2328">enrich-llm.py</text>
+      <text x="1076" y="326" class="s" font-size="17" fill="#4E5661" text-anchor="end">LLM fallback</text>
+      <text x="758" y="356" class="m" font-size="17" fill="#1F2328">upgrade-stubs.py</text>
+      <text x="1076" y="356" class="s" font-size="17" fill="#4E5661" text-anchor="end">up the ladder</text>
+      <text x="758" y="386" class="m" font-size="17" fill="#1F2328">upgrade-preprints.py</text>
+      <text x="1076" y="386" class="s" font-size="17" fill="#4E5661" text-anchor="end">to journal</text>
+    </g>
+    <g>
+      <rect class="box" x="742" y="422" width="350" height="109" rx="10" fill="#EBF4F2" stroke="#D9ECE8" stroke-width="1.5"/>
+      <text x="758" y="456" class="s" font-size="17" fill="#0E6B63" font-weight="700">Tag</text>
+      <text x="1076" y="456" class="s" font-size="17" fill="#4E5661" text-anchor="end">zero-tool LLM</text>
+      <text x="758" y="486" class="m" font-size="17" fill="#1F2328">integrate-paper.sh</text>
+      <text x="758" y="512" class="s" font-size="17" fill="#4E5661">tags + key findings</text>
+    </g>
+    <g>
+      <rect class="box" x="742" y="549" width="350" height="109" rx="10" fill="#EBF4F2" stroke="#D9ECE8" stroke-width="1.5"/>
+      <text x="758" y="583" class="s" font-size="17" fill="#0E6B63" font-weight="700">Embed</text>
+      <text x="1076" y="583" class="s" font-size="17" fill="#4E5661" text-anchor="end">OpenRouter</text>
+      <text x="758" y="613" class="m" font-size="17" fill="#1F2328">qmd-openrouter.sh</text>
+      <text x="758" y="639" class="s" font-size="17" fill="#4E5661">update, then embed (QMD)</text>
+    </g>
+    <g>
+      <rect class="box" x="742" y="676" width="350" height="172" rx="10" fill="#EBF4F2" stroke="#D9ECE8" stroke-width="1.5"/>
+      <text x="758" y="710" class="s" font-size="17" fill="#0E6B63" font-weight="700">Cluster + index</text>
+      <text x="758" y="740" class="m" font-size="17" fill="#1F2328">relate-papers.sh</text>
+      <text x="1076" y="740" class="s" font-size="17" fill="#4E5661" text-anchor="end">neighbors</text>
+      <text x="758" y="770" class="m" font-size="17" fill="#1F2328">cluster-vault-graph.py</text>
+      <text x="1076" y="770" class="s" font-size="17" fill="#4E5661" text-anchor="end">Leiden</text>
+      <text x="758" y="800" class="m" font-size="17" fill="#1F2328">generate-index.py</text>
+      <text x="1076" y="800" class="m" font-size="17" fill="#4E5661" text-anchor="end">_index.md</text>
+      <text x="758" y="830" class="m" font-size="17" fill="#1F2328">paperqa-index.py</text>
+      <text x="1076" y="830" class="s" font-size="17" fill="#4E5661" text-anchor="end">PaperQA2</text>
+    </g>
+    <path class="chev" d="M911,409 L917,416 L923,409" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="chev" d="M911,536 L917,543 L923,536" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="chev" d="M911,663 L917,670 L923,663" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path class="arrow" d="M674,153 L723,153" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M674,369 L723,369" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M376,536 L376,479" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <text x="392" y="514" class="s" font-size="17" fill="#0E6B63">saved papers, via your importer</text>
+
+  <!-- 2. Science Vault -->
+  <rect class="band" x="64" y="1188" width="1072" height="512" rx="22" fill="#F0EFFA"/>
+  <text x="92" y="1248" class="s" font-size="25" fill="#4338A8" font-weight="700">
+    <tspan x="92">Science</tspan>
+    <tspan x="92" dy="31">Vault</tspan>
+  </text>
+  <text x="92" y="1315" class="s" font-size="17" fill="#4E5661">
+    <tspan x="92">Plain markdown an LLM</tspan>
+    <tspan x="92" dy="24">can read, and a</tspan>
+    <tspan x="92" dy="24">navigation layer</tspan>
+    <tspan x="92" dy="24">built beside it</tspan>
+  </text>
+  <g>
+    <rect class="box" x="340" y="1216" width="330" height="456" rx="14" fill="#FFFFFF" stroke="#B4AFE6" stroke-width="1.5"/>
+    <text x="360" y="1258" class="m" font-size="19" fill="#1F2328" font-weight="700">$NAV_DIR</text>
+    <text x="360" y="1288" class="s" font-size="17" fill="#4E5661">derived; QMD never indexes it</text>
+    <text x="360" y="1328" class="m" font-size="17" fill="#1F2328">_topic-*.md</text>
+    <text x="360" y="1352" class="s" font-size="17" fill="#4E5661">topic maps (Leiden clusters)</text>
+    <text x="360" y="1382" class="m" font-size="17" fill="#1F2328">_related-papers.json</text>
+    <text x="360" y="1406" class="s" font-size="17" fill="#4E5661">scored paper neighbors</text>
+    <text x="360" y="1436" class="m" font-size="17" fill="#1F2328">_index.md</text>
+    <text x="360" y="1460" class="s" font-size="17" fill="#4E5661">one row per paper</text>
+    <text x="360" y="1490" class="m" font-size="17" fill="#1F2328">_added-dates.json</text>
+    <text x="360" y="1514" class="s" font-size="17" fill="#4E5661">when each paper arrived</text>
+    <text x="360" y="1544" class="m" font-size="17" fill="#1F2328">_organism-facet.json</text>
+    <text x="360" y="1568" class="s" font-size="17" fill="#4E5661">organism per paper, on demand</text>
+    <text x="360" y="1598" class="m" font-size="17" fill="#1F2328">paperqa-index/</text>
+    <text x="360" y="1622" class="s" font-size="17" fill="#4E5661">PaperQA2 index</text>
+  </g>
+  <g>
+    <rect class="box" x="726" y="1216" width="382" height="456" rx="14" fill="#FFFFFF" stroke="#B4AFE6" stroke-width="1.5"/>
+    <text x="746" y="1258" class="m" font-size="19" fill="#1F2328" font-weight="700">$VAULT_DIR</text>
+    <text x="746" y="1288" class="s" font-size="17" fill="#4E5661">one markdown file per paper</text>
+    <g>
+      <rect class="box" x="742" y="1308" width="350" height="152" rx="10" fill="#F0EFFA"/>
+      <text x="758" y="1338" class="m" font-size="17" fill="#1F2328">
+        <tspan x="758">title: ...</tspan>
+        <tspan x="758" dy="25">pmid: ...</tspan>
+        <tspan x="758" dy="25">enrichment_status: pmcid</tspan>
+        <tspan x="758" dy="25">tags: [...]</tspan>
+        <tspan x="758" dy="25">key_findings: [...]</tspan>
+      </text>
+    </g>
+    <text x="746" y="1504" class="s" font-size="17" fill="#1F2328">
+      <tspan x="746"><tspan font-weight="700" fill="#1F2328">Full-text ladder</tspan><tspan fill="#4E5661" dx="10">moves up only</tspan></tspan>
+    </text>
+    <path class="arrow" d="M756,1648 L756,1528" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
+    <rect class="bar" x="772" y="1532" width="40" height="12" rx="3" fill="#5B50C2"/>
+    <text x="830" y="1544" class="s" font-size="17" fill="#1F2328">
+      <tspan x="830"><tspan fill="#4E5661">3</tspan><tspan font-weight="700" fill="#1F2328" dx="10">JATS</tspan><tspan fill="#4E5661" dx="10">PMC or bioRxiv XML</tspan></tspan>
+    </text>
+    <rect class="bar" x="772" y="1566" width="30" height="12" rx="3" fill="#8C84D8"/>
+    <text x="830" y="1578" class="s" font-size="17" fill="#1F2328">
+      <tspan x="830"><tspan fill="#4E5661">2</tspan><tspan font-weight="700" fill="#1F2328" dx="10">publisher HTML</tspan><tspan fill="#4E5661" dx="10">manual</tspan></tspan>
+    </text>
+    <rect class="bar" x="772" y="1600" width="20" height="12" rx="3" fill="#B6B0E8"/>
+    <text x="830" y="1612" class="s" font-size="17" fill="#1F2328">
+      <tspan x="830"><tspan fill="#4E5661">1</tspan><tspan font-weight="700" fill="#1F2328" dx="10">PDF</tspan><tspan fill="#4E5661" dx="10">Docling text</tspan></tspan>
+    </text>
+    <rect class="bar" x="772" y="1634" width="10" height="12" rx="3" fill="#DCD9F4"/>
+    <text x="830" y="1646" class="s" font-size="17" fill="#1F2328">
+      <tspan x="830"><tspan fill="#4E5661">0</tspan><tspan font-weight="700" fill="#1F2328" dx="10">abstract-only</tspan><tspan fill="#4E5661" dx="10">no body</tspan></tspan>
+    </text>
+  </g>
+  <path class="arrow" d="M917,1100 L917,1213" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M782,1100 L782,1144 Q782,1156 770,1156 L626,1156 Q614,1156 614,1168 L614,1213" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M376,1212 L376,1099" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
+  <text x="360" y="1162" class="s" font-size="17" fill="#4338A8" text-anchor="end">monthly: recent adds + topic maps</text>
+
+  <!-- 3. Grounded thinking -->
+  <rect class="band" x="64" y="1764" width="1072" height="606" rx="22" fill="#FBF0E6"/>
+  <text x="92" y="1824" class="s" font-size="25" fill="#954010" font-weight="700">
+    <tspan x="92">Grounded</tspan>
+    <tspan x="92" dy="31">thinking</tspan>
+  </text>
+  <text x="92" y="1891" class="s" font-size="17" fill="#4E5661">
+    <tspan x="92">Agents that answer</tspan>
+    <tspan x="92" dy="24">from your papers,</tspan>
+    <tspan x="92" dy="24">not training data</tspan>
+  </text>
+  <g>
+    <rect class="box" x="340" y="1792" width="768" height="370" rx="14" fill="#FFFFFF" stroke="#E5B893" stroke-width="1.5"/>
+    <g>
+      <rect class="box" x="356" y="1808" width="314" height="160" rx="10" fill="#FBF0E6" stroke="#F6E2CF" stroke-width="1.5"/>
+      <text x="374" y="1844" class="s" font-size="19" fill="#954010" font-weight="700">Search</text>
+      <text x="652" y="1844" class="m" font-size="17" fill="#1F2328" text-anchor="end">/science-search</text>
+      <text x="374" y="1876" class="s" font-size="17" fill="#4E5661">
+        <tspan x="374">QMD: keyword + vector search,</tspan>
+        <tspan x="374" dy="25">then topic maps and neighbors</tspan>
+      </text>
+      <text x="374" y="1936" class="s" font-size="17" fill="#4E5661">
+        <tspan x="374"><tspan class="m">pubmed-helper.py</tspan><tspan fill="#4E5661" dx="9">PubMed</tspan></tspan>
+      </text>
+    </g>
+    <g>
+      <rect class="box" x="726" y="1808" width="366" height="160" rx="10" fill="#FBF0E6" stroke="#F6E2CF" stroke-width="1.5"/>
+      <text x="744" y="1844" class="s" font-size="19" fill="#954010" font-weight="700">Synthesize</text>
+      <text x="1074" y="1844" class="m" font-size="17" fill="#1F2328" text-anchor="end">/deep-synthesis</text>
+      <text x="744" y="1876" class="s" font-size="17" fill="#4E5661">
+        <tspan x="744">PaperQA2 answers with</tspan>
+        <tspan x="744" dy="25">passage-level citations</tspan>
+      </text>
+      <text x="744" y="1936" class="s" font-size="17" fill="#4E5661">
+        <tspan x="744"><tspan class="m">pqa-query.sh</tspan><tspan fill="#4E5661" dx="9">over</tspan><tspan class="m" dx="7">paperqa-index/</tspan></tspan>
+      </text>
+    </g>
+    <g>
+      <rect class="box" x="356" y="1986" width="314" height="160" rx="10" fill="#FBF0E6" stroke="#F6E2CF" stroke-width="1.5"/>
+      <text x="374" y="2022" class="s" font-size="19" fill="#954010" font-weight="700">Critique</text>
+      <text x="652" y="2022" class="m" font-size="17" fill="#1F2328" text-anchor="end">/critique</text>
+      <text x="374" y="2054" class="s" font-size="17" fill="#4E5661">
+        <tspan x="374">checks every PMID and flags</tspan>
+        <tspan x="374" dy="25">8 failure modes in a draft</tspan>
+      </text>
+      <text x="374" y="2114" class="s" font-size="17" fill="#4E5661">
+        <tspan x="374"><tspan class="m">/consensus-check</tspan><tspan fill="#4E5661" dx="9">optional</tspan></tspan>
+      </text>
+    </g>
+    <g>
+      <rect class="box" x="726" y="1986" width="366" height="160" rx="10" fill="#FBF0E6" stroke="#F6E2CF" stroke-width="1.5"/>
+      <text x="744" y="2022" class="s" font-size="19" fill="#954010" font-weight="700">Brainstorm</text>
+      <text x="1074" y="2022" class="s" font-size="17" fill="#1F2328" text-anchor="end">any session</text>
+      <text x="744" y="2054" class="s" font-size="17" fill="#4E5661">
+        <tspan x="744"><tspan fill="#4E5661">reads</tspan><tspan class="m" dx="7">_index.md</tspan><tspan fill="#4E5661" dx="7">and topic maps,</tspan></tspan>
+        <tspan x="744" dy="25">then only the papers it needs</tspan>
+      </text>
+      <text x="744" y="2114" class="s" font-size="17" fill="#4E5661">
+        <tspan x="744"><tspan class="m">/new-topic</tspan><tspan fill="#4E5661" dx="9">adds a digest topic</tspan></tspan>
+      </text>
+    </g>
+  </g>
+  <g>
+    <rect class="box" x="340" y="2184" width="768" height="158" rx="14" fill="#FFFFFF" stroke="#E5B893" stroke-width="1.5" stroke-dasharray="7 6"/>
+    <text x="360" y="2226" class="s" font-size="17" fill="#1F2328">
+      <tspan x="360"><tspan font-weight="700" fill="#1F2328" font-size="19">Vault librarian</tspan><tspan fill="#4E5661" dx="10">writes a dated report to</tspan><tspan class="m" dx="8">$REPORT_DIR</tspan></tspan>
+    </text>
+    <text x="1088" y="2226" class="s" font-size="17" fill="#954010" font-weight="700" text-anchor="end" letter-spacing="0.6">TUE + FRI</text>
+    <text x="360" y="2260" class="m" font-size="17" fill="#1F2328">run-vault-librarian.sh</text>
+    <text x="360" y="2285" class="s" font-size="17" fill="#4E5661">
+      <tspan x="360">cron wrapper,</tspan>
+      <tspan x="360" dy="25">status file</tspan>
+    </text>
+    <text x="627" y="2260" class="m" font-size="17" fill="#1F2328">vault-health-collect.sh</text>
+    <text x="627" y="2285" class="s" font-size="17" fill="#4E5661">
+      <tspan x="627">shell checks</tspan>
+      <tspan x="627" dy="25">into a facts file</tspan>
+    </text>
+    <text x="904" y="2260" class="m" font-size="17" fill="#1F2328">vault-librarian.md</text>
+    <text x="904" y="2285" class="s" font-size="17" fill="#4E5661">
+      <tspan x="904">reads facts,</tspan>
+      <tspan x="904" dy="25">no shell</tspan>
+    </text>
+    <path class="arrow" d="M599,2255 L614,2255" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-think)"/>
+    <path class="arrow" d="M876,2255 L891,2255" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-think)"/>
+  </g>
+  <path class="arrow" d="M505,1676 L505,1789" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
+  <path class="arrow" d="M917,1676 L917,1789" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
+  <path class="arrow" d="M1112,2263 L1156,2263 Q1168,2263 1168,2251 L1168,116 Q1168,104 1156,104 L1111,104" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 7" marker-end="url(#ah-think)"/>
+</svg>

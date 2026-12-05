@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 1212" role="img" aria-labelledby="t d">
+  <title id="t">ai-literature-os overview</title>
+  <desc id="d">Three parts, top to bottom. The intake pipeline: papers come in three ways (PDF conversion with Docling, the /add-papers skill by PMID or DOI, and a weekly research digest that finds new papers and scores them against your topics), then nightly processing enriches them from PubMed and PMC, tags them with an LLM, embeds them through OpenRouter and clusters them. The Science Vault: papers as plain markdown, with a navigation layer beside them (topic maps, paper neighbors, sidecars, the PaperQA2 index). Grounded thinking: agents search, synthesize with passage citations, critique drafts and brainstorm from the vault, while a vault librarian checks the pipeline's health twice a week.</desc>
+  <style>
+    .s { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  </style>
+  <defs>
+    <marker id="ah-intake" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1.5,1.5 L10.5,6 L1.5,10.5 L4,6 Z" fill="#2A8378"/></marker>
+    <marker id="ah-vault" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1.5,1.5 L10.5,6 L1.5,10.5 L4,6 Z" fill="#5B50C2"/></marker>
+    <marker id="ah-think" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1.5,1.5 L10.5,6 L1.5,10.5 L4,6 Z" fill="#AD5620"/></marker>
+  </defs>
+
+  <!-- Background panel: solid, so the diagram reads the same on light and dark pages -->
+  <rect class="panel" x="0.75" y="0.75" width="1038.5" height="1210.5" rx="24" fill="#FBFAF7" stroke="#DCD7CC" stroke-width="1.5"/>
+
+  <!-- 1. Intake pipeline -->
+  <rect class="band" x="56" y="40" width="928" height="444" rx="20" fill="#EBF4F2"/>
+  <text x="80" y="92" class="s" font-size="22" fill="#0E6B63" font-weight="700">
+    <tspan x="80">Intake</tspan>
+    <tspan x="80" dy="28">pipeline</tspan>
+  </text>
+  <text x="80" y="152" class="s" font-size="15" fill="#4E5661">
+    <tspan x="80">Three ways in,</tspan>
+    <tspan x="80" dy="21">then nightly</tspan>
+    <tspan x="80" dy="21">processing</tspan>
+  </text>
+  <g>
+    <rect class="box" x="296" y="64" width="308" height="120.667" rx="12" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="316" y="102" class="s" font-size="17" fill="#1F2328" font-weight="700">PDF conversion</text>
+    <text x="316" y="128" class="s" font-size="15" fill="#4E5661">
+      <tspan x="316">Turns PDFs into markdown</tspan>
+      <tspan x="316" dy="21">with Docling</tspan>
+    </text>
+  </g>
+  <g>
+    <rect class="box" x="296" y="201.667" width="308" height="120.667" rx="12" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="316" y="239.667" class="m" font-size="17" fill="#1F2328" font-weight="700">/add-papers</text>
+    <text x="316" y="265.667" class="s" font-size="15" fill="#4E5661">
+      <tspan x="316">Adds any paper by</tspan>
+      <tspan x="316" dy="21">PMID or DOI</tspan>
+    </text>
+  </g>
+  <g>
+    <rect class="box" x="296" y="339.333" width="308" height="120.667" rx="12" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="316" y="377.333" class="s" font-size="17" fill="#1F2328" font-weight="700">Weekly research digest</text>
+    <text x="316" y="403.333" class="s" font-size="15" fill="#4E5661">
+      <tspan x="316">Finds new papers and scores</tspan>
+      <tspan x="316" dy="21">them against your topics</tspan>
+    </text>
+  </g>
+  <g>
+    <rect class="box" x="652" y="64" width="308" height="396" rx="12" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
+    <text x="672" y="102" class="s" font-size="17" fill="#1F2328" font-weight="700">Nightly processing</text>
+    <g>
+      <rect class="box" x="668" y="122" width="276" height="68" rx="8" fill="#D9ECE8"/>
+      <text x="686" y="153" class="s" font-size="16" fill="#1F2328" font-weight="700">Enrich</text>
+      <text x="686" y="173" class="s" font-size="14" fill="#4E5661">from PubMed and PMC</text>
+    </g>
+    <path class="chev" d="M800,194 L806,201 L812,194" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g>
+      <rect class="box" x="668" y="206" width="276" height="68" rx="8" fill="#D9ECE8"/>
+      <text x="686" y="237" class="s" font-size="16" fill="#1F2328" font-weight="700">Tag</text>
+      <text x="686" y="257" class="s" font-size="14" fill="#4E5661">LLM tags + key findings</text>
+    </g>
+    <path class="chev" d="M800,278 L806,285 L812,278" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g>
+      <rect class="box" x="668" y="290" width="276" height="68" rx="8" fill="#D9ECE8"/>
+      <text x="686" y="321" class="s" font-size="16" fill="#1F2328" font-weight="700">Embed</text>
+      <text x="686" y="341" class="s" font-size="14" fill="#4E5661">vectors through OpenRouter</text>
+    </g>
+    <path class="chev" d="M800,362 L806,369 L812,362" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g>
+      <rect class="box" x="668" y="374" width="276" height="68" rx="8" fill="#D9ECE8"/>
+      <text x="686" y="405" class="s" font-size="16" fill="#1F2328" font-weight="700">Cluster</text>
+      <text x="686" y="425" class="s" font-size="14" fill="#4E5661">topic maps + paper neighbors</text>
+    </g>
+  </g>
+  <path class="arrow" d="M608,124.333 L649,124.333" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M608,262 L649,262" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M608,399.667 L649,399.667" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+
+  <!-- 2. Science Vault -->
+  <rect class="band" x="56" y="536" width="928" height="246" rx="20" fill="#F0EFFA"/>
+  <text x="80" y="588" class="s" font-size="22" fill="#4338A8" font-weight="700">
+    <tspan x="80">Science</tspan>
+    <tspan x="80" dy="28">Vault</tspan>
+  </text>
+  <text x="80" y="648" class="s" font-size="15" fill="#4E5661">
+    <tspan x="80">Your papers as plain</tspan>
+    <tspan x="80" dy="21">markdown, with a map</tspan>
+    <tspan x="80" dy="21">beside them</tspan>
+  </text>
+  <g>
+    <rect class="box" x="296" y="560" width="308" height="198" rx="12" fill="#FFFFFF" stroke="#B4AFE6" stroke-width="1.5"/>
+    <text x="316" y="598" class="s" font-size="17" fill="#1F2328" font-weight="700">Navigation layer</text>
+    <text x="316" y="622" class="s" font-size="15" fill="#4E5661">built from the papers</text>
+    <circle cx="321" cy="651" r="3.5" fill="#5B50C2"/>
+    <text x="334" y="656" class="s" font-size="15" fill="#1F2328">Topic maps</text>
+    <circle cx="321" cy="673" r="3.5" fill="#5B50C2"/>
+    <text x="334" y="678" class="s" font-size="15" fill="#1F2328">Paper neighbors</text>
+    <circle cx="321" cy="695" r="3.5" fill="#5B50C2"/>
+    <text x="334" y="700" class="s" font-size="15" fill="#1F2328">Sidecars</text>
+    <circle cx="321" cy="717" r="3.5" fill="#5B50C2"/>
+    <text x="334" y="722" class="s" font-size="15" fill="#1F2328">PaperQA2 index</text>
+  </g>
+  <g>
+    <rect class="box" x="652" y="560" width="308" height="198" rx="12" fill="#FFFFFF" stroke="#B4AFE6" stroke-width="1.5"/>
+    <text x="672" y="598" class="s" font-size="17" fill="#1F2328" font-weight="700">Papers</text>
+    <text x="672" y="622" class="s" font-size="15" fill="#4E5661">one markdown file per paper</text>
+    <g>
+      <rect class="box" x="668" y="638" width="276" height="104" rx="8" fill="#F0EFFA"/>
+      <text x="684" y="667" class="m" font-size="14" fill="#1F2328">
+        <tspan x="684">pmid: ...</tspan>
+        <tspan x="684" dy="19">tags: [...]</tspan>
+        <tspan x="684" dy="19">key_findings: [...]</tspan>
+        <tspan x="684" dy="19"># Full text</tspan>
+      </text>
+    </g>
+  </g>
+  <path class="arrow" d="M806,464 L806,557" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M700,464 L700,500 Q700,510 690,510 L460,510 Q450,510 450,520 L450,557" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+
+  <!-- 3. Grounded thinking -->
+  <rect class="band" x="56" y="834" width="928" height="338" rx="20" fill="#FBF0E6"/>
+  <text x="80" y="886" class="s" font-size="22" fill="#954010" font-weight="700">
+    <tspan x="80">Grounded</tspan>
+    <tspan x="80" dy="28">thinking</tspan>
+  </text>
+  <text x="80" y="946" class="s" font-size="15" fill="#4E5661">
+    <tspan x="80">Agents that answer</tspan>
+    <tspan x="80" dy="21">from your papers, not</tspan>
+    <tspan x="80" dy="21">from training data</tspan>
+  </text>
+  <g>
+    <rect class="box" x="296" y="858" width="664" height="208" rx="12" fill="#FFFFFF" stroke="#E5B893" stroke-width="1.5"/>
+    <g>
+      <rect class="box" x="312" y="874" width="292" height="80" rx="8" fill="#F6E2CF"/>
+      <text x="330" y="908" class="s" font-size="17" fill="#1F2328" font-weight="700">Search</text>
+      <text x="330" y="932" class="s" font-size="15" fill="#4E5661">QMD keyword + vector search</text>
+    </g>
+    <g>
+      <rect class="box" x="652" y="874" width="292" height="80" rx="8" fill="#F6E2CF"/>
+      <text x="670" y="908" class="s" font-size="17" fill="#1F2328" font-weight="700">Synthesize</text>
+      <text x="670" y="932" class="s" font-size="15" fill="#4E5661">PaperQA2, passage citations</text>
+    </g>
+    <g>
+      <rect class="box" x="312" y="970" width="292" height="80" rx="8" fill="#F6E2CF"/>
+      <text x="330" y="1004" class="s" font-size="17" fill="#1F2328" font-weight="700">Critique</text>
+      <text x="330" y="1028" class="s" font-size="15" fill="#4E5661">stress-tests a draft's claims</text>
+    </g>
+    <g>
+      <rect class="box" x="652" y="970" width="292" height="80" rx="8" fill="#F6E2CF"/>
+      <text x="670" y="1004" class="s" font-size="17" fill="#1F2328" font-weight="700">Brainstorm</text>
+      <text x="670" y="1028" class="s" font-size="15" fill="#4E5661">ideas from your own papers</text>
+    </g>
+  </g>
+  <g>
+    <rect class="box" x="296" y="1084" width="664" height="64" rx="12" fill="#FFFFFF" stroke="#E5B893" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="316" y="1123" class="s" font-size="17" fill="#1F2328">
+      <tspan x="316"><tspan font-weight="700" fill="#1F2328">Vault librarian</tspan><tspan fill="#4E5661" font-size="15">   checks the pipeline's health twice a week</tspan></tspan>
+    </text>
+  </g>
+  <path class="arrow" d="M450,762 L450,855" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
+  <path class="arrow" d="M806,762 L806,855" fill="none" stroke="#5B50C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-vault)"/>
+  <path class="arrow" d="M964,1116 L1002,1116 Q1012,1116 1012,1106 L1012,107 Q1012,97 1002,97 L963,97" fill="none" stroke="#AD5620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#ah-think)"/>
+</svg>
