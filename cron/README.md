@@ -4,7 +4,7 @@ Example crontab covering all scheduled jobs in the system. Copy what you want in
 
 ```
 cron/
-└── example-crontab    # All schedules, with comments — uncomment what you want
+└── example-crontab    # All schedules, with comments; uncomment what you want
 ```
 
 ## Schedule overview
@@ -12,16 +12,18 @@ cron/
 | Schedule | Job |
 |---|---|
 | Daily midnight | Vault pipeline (`sync-vault.sh`): convert → dedup → enrich → dedup again → upgrade stubs and preprints → retry preprint JATS → integrate → re-embed → relate → cluster → re-index |
-| Daily 1 AM | Other-collection re-embed through `qmd-openrouter.sh` (must run *after* vault sync; see Pipeline Contract item 5 in [`ARCHITECTURE.md`](../ARCHITECTURE.md)) |
+| Daily 1 AM | Optional: other-collection re-embed through `qmd-openrouter.sh` (must run *after* vault sync; see Pipeline Contract item 5 in [`ARCHITECTURE.md`](../ARCHITECTURE.md)) |
 | Monthly, 1st, 3:30 AM | Optional: date-added sidecar repair (`added-dates-backfill.py`) |
-| Tue/Fri 4 AM | Vault librarian: health check |
-| Sunday 4 AM | Research digest: poll → score → store |
+| Tue/Fri 4 AM | Vault librarian (`claude-code-agents/run-vault-librarian.sh`): health check |
+| Sunday 4 AM | Optional: research digest weekly run (`research-digest/pipeline/bin/research-digest.sh`): apply accepted topics → poll and score papers → poll and score grants → prune old runs |
+| Sunday 9 AM | Optional: Living Interests drift check (`bin/interest-drift.sh`); scheduled weekly, runs once a month |
+| Sunday 9:15 AM | Optional: digest QC (`bin/digest-qc.sh`): did the run land in Supabase |
 
 ## Critical ordering
 
-Any other-collection re-embed cron **must** run *after* the vault re-embed cron. The QMD `--collection` flag is silently ignored upstream ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)); ordering is the only enforcement.
+Any other-collection re-embed cron **must** run *after* the vault re-embed cron. The QMD `--collection` flag is silently ignored upstream ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)); ordering is the only enforcement. The digest's drift check and QC must run after the weekly digest run has finished.
 
-If your timezone or run-frequency preferences differ, edit accordingly, but preserve the ordering invariant.
+If your timezone or run-frequency preferences differ, edit accordingly, but keep the ordering.
 
 ## QMD rules for scheduled jobs
 
@@ -31,6 +33,10 @@ If your timezone or run-frequency preferences differ, edit accordingly, but pres
 
 ## Claude CLI under cron
 
-The vault-pipeline scripts that call `claude -p` (`enrich-llm.py`, `integrate-paper.sh`, `cluster-vault-graph.py`) resolve the binary themselves through `resolve-claude.sh` / `claude_cli.py`: `$CLAUDE_BIN`, then `PATH`, then the newest nvm Node install, then `~/.local/bin`. They disable the CLI's self-updater for their own calls, retry once if the binary vanishes mid-run, and run with zero tools. A missing binary produces a `FATAL:` or `ERROR` log line; the rest of the nightly chain still runs.
+Read [`docs/unattended-claude.md`](../docs/unattended-claude.md) before adding a scheduled `claude -p` job of your own.
 
-The librarian line calls `$CLAUDE_BIN` directly, so define `CLAUDE_BIN=` in the crontab. It also raises `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`: `claude -p` otherwise terminates background tasks after 10 minutes, which is about how long a librarian run takes.
+The vault-pipeline scripts that call `claude -p` (`enrich-llm.py`, `integrate-paper.sh`, `cluster-vault-graph.py`) and the librarian wrapper resolve the binary themselves: `$CLAUDE_BIN`, then `PATH`, then the newest nvm Node install, then `~/.local/bin`. They disable the CLI's self-updater for their own calls and retry once if the binary vanishes mid-run. The pipeline steps run with zero tools; a missing binary produces a `FATAL:` or `ERROR` log line, and the rest of the nightly chain still runs.
+
+The librarian wrapper also raises `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`claude -p` otherwise stops background tasks after 10 minutes, about how long a librarian run takes), writes its own log, and writes a status file under `~/.local/state/ai-literature-os/cron-health/` that a separate monitor can watch.
+
+The digest wrappers use `$CLAUDE_BIN` or `claude` on `PATH`, and `$NODE_BIN` or `node` on `PATH`. Cron's `PATH` is minimal, so set both in the env file.

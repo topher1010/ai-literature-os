@@ -6,7 +6,7 @@ This repo is **tooling**. It is not content, judgment, or your scientific identi
 
 ### Vault content
 
-No papers, PDFs, summaries, or extracted text. The vault is yours to populate. The `add-paper.py` script and the Endnote PDF workflow are how you fill it.
+No papers, PDFs, summaries, or extracted text. The vault is yours to populate through the three intake routes: the research digest, `add-paper.py` (or `/add-papers`), and PDFs converted with Docling.
 
 If you want to test the system end-to-end before building a real vault, follow the demo path in [`docs/setup.md`](setup.md): three public PMIDs is enough to exercise the full intake → enrichment → embedding → search loop in under five minutes.
 
@@ -14,9 +14,13 @@ If you want to test the system end-to-end before building a real vault, follow t
 
 The `.pkl` index is hundreds of MB once a real vault is built. It is not committed to git — building one is part of setup. The first build takes a while (proportional to vault size and to your network bandwidth for embedding); subsequent runs are incremental on body-text sha256.
 
-### Researcher profile (digest scoring)
+### Research profile and topics (digest scoring)
 
-The research digest scores incoming papers against a profile embedding built from your seed papers. The shipped `build-profile.js` script builds this; the resulting `embeddings/profile.json` is gitignored. Run it once with a few dozen of your most-cited or most-relevant papers as seeds.
+The research digest ranks incoming papers against a profile embedding built from your seed papers, then scores them with a prompt built from your topics file. `build-profile.js` builds the profile; the resulting `embeddings/profile.json` is gitignored. Run it once with a few dozen of your most relevant papers as seeds. The shipped `topics.example.json` describes a fictional field; `config/topics.json` is yours to write and is gitignored.
+
+### The digest-to-vault importer
+
+Saving a paper on the digest page sets a queue flag (`synced_to_vault`) in Supabase. The script that reads flagged rows, adds each paper to your vault (for example with `add-paper.py --via digest-save`) and marks it imported is not shipped, because it depends on where your vault lives. See [`research-digest/frontend/README.md`](../research-digest/frontend/README.md).
 
 ### Scientific identity
 
@@ -26,10 +30,10 @@ The research digest scores incoming papers against a profile embedding built fro
 
 The shipped scripts have no hardcoded names, surnames, journal-specific lab filters, or institution paths. The pipeline knows about your work only through:
 
-- Your `.env` (`RESEARCHER_PROFILE`, paths)
+- Your env file (paths)
 - Your filled-in `scientific-identity.md`
 - The seed papers you use to build your digest profile
-- Your digest config files (`journals-config.json`, `grants-config.json`)
+- Your digest topics and config files (`topics.json`, `journals-config.json`, `grants-config.json`)
 
 ### API keys and service IDs
 
@@ -51,7 +55,7 @@ No ELN. No PI dashboard. No multi-user permissions. This is a single-user system
 
 ### Project management
 
-No tasks, no deadlines, no Gantt charts. The vault stores evidence; project management lives in whatever tool you already use (Obsidian, Notion, paper, sticky notes).
+No tasks, no deadlines, no Gantt charts. The vault stores evidence; project management lives in whatever tool you already use.
 
 ### Writing — at all
 
@@ -67,4 +71,4 @@ A few are practical (the vault content, the keys — those are obviously yours).
 
 ## What if I just want to try it?
 
-Reasonable. Follow [`docs/setup.md`](setup.md) → "Tiny demo path." Three public PMIDs, a one-paragraph researcher profile, no Supabase. About 30 minutes from clone to first `/science-search` query against a real (tiny) vault. That's enough to feel the shape of the system before deciding whether to invest more.
+Reasonable. Follow Step 5 of [`docs/setup.md`](setup.md), "Tiny demo path": three public PMIDs, no digest, no Supabase. About 30 minutes from clone to first `/science-search` query against a real (tiny) vault. That's enough to feel the shape of the system before deciding whether to invest more.

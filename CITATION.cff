@@ -18,13 +18,13 @@ abstract: >
 repository-code: "https://github.com/topher1010/ai-literature-os"
 url: "https://github.com/topher1010/ai-literature-os"
 license: MIT
-version: "0.1.0"
+version: "0.4.0"
+date-released: "2026-12-05"
 keywords:
   - scientific-literature
   - knowledge-management
   - retrieval-augmented-generation
   - large-language-models
-  - obsidian
   - paperqa
   - claude
   - openrouter

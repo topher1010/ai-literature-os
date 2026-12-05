@@ -6,7 +6,7 @@
 # system.
 #
 # CRITICAL ORDERING (Pipeline Contract item 5): if you have other QMD
-# collections (e.g. an Obsidian vault on top of the science vault), the
+# collections (e.g. a folder of personal notes next to the vault), the
 # other-collection re-embed cron MUST run AFTER the science-vault re-embed.
 # `qmd embed --collection` is silently ignored upstream
 # (https://github.com/tobi/qmd/issues/558). Cron ordering is the only safety net.
@@ -43,29 +43,23 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # ─────────────────────────────────────────────────────────────────────────────
 # (Optional) Other-collection re-embed — MUST run AFTER the vault sync
 # ─────────────────────────────────────────────────────────────────────────────
-# Uncomment and customize if you have a second QMD collection (e.g. a personal
-# Obsidian vault). It runs at 1 AM, after the midnight vault sync.
+# Uncomment and customize if you have a second QMD collection (e.g. personal
+# notes). It runs at 1 AM, after the midnight vault sync.
 # 0 1 * * * ( $REPO/vault-pipeline/scripts/qmd-openrouter.sh update && $REPO/vault-pipeline/scripts/qmd-openrouter.sh embed --collection brain ) >> $HOME/.cache/other-embed.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Vault librarian — Tue/Fri 4 AM health check
 # ─────────────────────────────────────────────────────────────────────────────
-# Writes a health report to your vault for review. The agent definition lives
-# in claude-code-agents/vault-librarian.md. See the agent file for the report
-# path it expects.
-#
-# - CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: `claude -p` waits only 10 minutes
-#   (default 600000 ms) for background tasks, then terminates them. A librarian
-#   run that hands its checks to a background task routinely takes 9 to 11
-#   minutes, so roughly one run in three was killed before writing a report.
-#   30 minutes still stops a wedged run.
-# - DISABLE_AUTOUPDATER=1: a scheduled job should never trigger a CLI
-#   self-update (the binary disappears for a few seconds while it reinstalls).
-# - Scope its tools. An unattended agent that reads vault content should not
-#   hold more than it needs. `--allowedTools ""` is NOT a restriction (it only
-#   adds allow rules); `--tools` sets the actual tool list. See the "Unattended
-#   claude -p" notes in vault-pipeline/README.md.
-# 0 4 * * 2,5 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=1800000 $CLAUDE_BIN -p "run the vault-librarian agent" --output-format text < /dev/null >> $HOME/.cache/vault-librarian.log 2>&1
+# run-vault-librarian.sh loads the env file, resolves `claude`, runs
+# vault-health-collect.sh (every shell check, written to a facts file), then
+# runs the agent with no shell, web or MCP servers (Pattern R in
+# docs/unattended-claude.md). It checks that a new dated report landed in
+# $REPORT_DIR (default $NAV_DIR/health-reports), writes a status file to
+# ~/.local/state/ai-literature-os/cron-health/vault-librarian.json, and exits
+# non-zero on any failure. It also sets DISABLE_AUTOUPDATER=1 and raises
+# CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS itself. It writes its own log
+# ($LIBRARIAN_STATE_DIR/vault-librarian.log), so no redirect is needed.
+# 0 4 * * 2,5 $REPO/claude-code-agents/run-vault-librarian.sh
 
 # ─────────────────────────────────────────────────────────────────────────────
 # (Optional) Date-added sidecar repair, monthly
@@ -77,29 +71,41 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # 30 3 1 * * bash -c 'set -a; . $HOME/.config/ai-literature-os.env; set +a; python3 $REPO/vault-pipeline/scripts/added-dates-backfill.py' >> $HOME/.cache/added-dates-backfill.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
-# (Optional) Research digest — Sunday 4 AM
+# (Optional) Research digest: Sunday 4 AM run, 9 AM drift check, 9:15 AM QC
 # ─────────────────────────────────────────────────────────────────────────────
-# Polls PubMed + bioRxiv + NIH Reporter, scores against your researcher
-# profile, writes to Supabase. Skip this whole block if you're not using
-# the research digest.
-# 0 4 * * 0 cd $REPO/research-digest/pipeline && node scripts/poll-journals.js --commit --score >> $HOME/.cache/digest-papers.log 2>&1
-# 5 4 * * 0 cd $REPO/research-digest/pipeline && node scripts/poll-grants.js   --commit --score >> $HOME/.cache/digest-grants.log 2>&1
-# 30 4 * * 0 cd $REPO/research-digest/pipeline && node scripts/score-with-claude.js papers      >> $HOME/.cache/digest-score-papers.log 2>&1
-# 45 4 * * 0 cd $REPO/research-digest/pipeline && node scripts/score-with-claude.js grants      >> $HOME/.cache/digest-score-grants.log 2>&1
+# Skip this whole block if you're not using the research digest.
+#
+# research-digest.sh: the weekly run. Applies topic suggestions accepted on
+#   the digest page, polls PubMed + bioRxiv and scores papers, polls NIH
+#   RePORTER and scores grants, then prunes run folders older than
+#   DIGEST_RETENTION_DAYS (default 56).
+# interest-drift.sh: the monthly Living Interests check. Schedule it weekly;
+#   it decides itself whether this month still needs a run.
+# digest-qc.sh: checks that this week's run landed in Supabase; exit 0/1/2 =
+#   Healthy/Warning/Broken.
+# The wrappers load the env file themselves (override with DIGEST_ENV_FILE).
+# Set CLAUDE_BIN and NODE_BIN there, since cron's PATH is minimal, and
+# DIGEST_ALERT_CMD if you want the QC, topic apply and drift check to alert you.
+# 0 4 * * 0 $REPO/research-digest/pipeline/bin/research-digest.sh >> $HOME/.cache/research-digest.log 2>&1
+# 0 9 * * 0 $REPO/research-digest/pipeline/bin/interest-drift.sh >> $HOME/.cache/interest-drift.log 2>&1
+# 15 9 * * 0 $REPO/research-digest/pipeline/bin/digest-qc.sh >> $HOME/.cache/digest-qc.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Notes on cron and the Claude CLI
 # ─────────────────────────────────────────────────────────────────────────────
 # - Cron has a minimal PATH and no shell rc files. Set PATH at the top of the
 #   crontab (above) and use absolute paths ($REPO).
-# - The pipeline scripts source $HOME/.config/ai-literature-os.env themselves
-#   (override with ENV_FILE). Lines that call a tool directly, like the
-#   librarian line, need $CLAUDE_BIN set in the crontab itself.
-# - The vault-pipeline scripts resolve `claude` on their own: $CLAUDE_BIN if
-#   set, then PATH, then the newest ~/.nvm/versions/node/*/bin/claude, then
-#   ~/.local/bin/claude. So an `nvm install` of a newer Node does not strand
-#   them. They also export DISABLE_AUTOUPDATER=1 for their own calls and retry
-#   once if the binary vanishes mid-run (another Claude Code session updating
-#   the shared install).
+# - Every script above loads $HOME/.config/ai-literature-os.env itself with
+#   `set -a` (override with ENV_FILE; the digest wrappers use DIGEST_ENV_FILE).
+# - The vault-pipeline scripts and the librarian wrapper resolve `claude` on
+#   their own: $CLAUDE_BIN if set, then PATH, then the newest
+#   ~/.nvm/versions/node/*/bin/claude, then ~/.local/bin/claude. So an
+#   `nvm install` of a newer Node does not strand them. They also export
+#   DISABLE_AUTOUPDATER=1 for their own calls and retry once if the binary
+#   vanishes mid-run (another Claude Code session updating the shared install).
+# - The digest wrappers use $CLAUDE_BIN, else `claude` on PATH, and $NODE_BIN,
+#   else `node` on PATH. Set both in the env file.
+# - Before adding a scheduled `claude -p` job of your own, read
+#   docs/unattended-claude.md.
 # - Cron output in /tmp is lost on reboot. Point LOG_DIR somewhere persistent
 #   if you want run history.

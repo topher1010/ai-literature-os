@@ -1,5 +1,66 @@
 # Changelog
 
+## v0.4.0 — 2026-12-05
+
+Seven months of fixes from the running system, ported back. The README is reorganized around three parts: the Science Vault, the intake pipeline (with the research digest as one of three ways in), and grounded thinking. Scheduled LLM steps now hold no tools, full text only moves up a fixed ladder, research digest topics are data with a monthly drift check, and the librarian runs unattended without a shell.
+
+### Breaking or behaviour-changing (if you forked v0.3.0)
+
+- **Load the env file with `set -a`.** `.env.example` uses plain `VAR=value` lines, which a bare `source` does not export, so Python scripts started from a shell saw nothing. The shipped shell scripts now load it with `set -a`; do the same in your shell rc and any wrappers of your own: `set -a; source ~/.config/ai-literature-os.env; set +a`.
+- **Re-apply the QMD patch.** `store.ts.patched` gained a document upsert. Copy it over your QMD checkout's `src/store.ts` again (setup Step 3). Without it, a file deleted and re-created at the same path aborts every `qmd update`.
+- **Cluster soft-membership default is now 50.** `cluster-vault-graph.py --percentile` went from 80 to 50, and `SOFT_PERCENTILE` in `sync-vault.sh` from 60 to 50. Lower tightens the related lists. Cluster files change on the first run.
+- **Deep summaries retired.** `sync-vault.sh` no longer runs `generate-summary.py` (still in the repo as a manual tool). The digest's `process-summary-queue.js`, `summarize-papers.js`, `refetch-abstracts.js` and `prompts/full-summary-prompt.example.txt` are removed. The frontend's `/api/feedback` and `/api/update-paper` now return 410.
+- **Digest topics moved to `config/topics.json`.** `prompts/scoring-prompt.example.txt` and `pubmed_searches` in `journals-config.json` are gone; the paper-scoring prompt and the topic searches are built from `topics.json` (copy `topics.example.json`). Move your searches and scoring-prompt focus areas into it: a `journals-config.json` that still has `pubmed_searches` stops the run with an error. `poll-journals.js --commit` also refuses to run on the shipped example topics.
+- **Digest selection uses relevance alone.** The surprise-driven wildcard slot and its `DIGEST_WILDCARD_*` settings are removed.
+- **Digest schema.** `schema.sql` was rebuilt from every migration: new tables `dismissed_batches`, `flagged_grants`, `save_events` and `topic_suggestions`, a `public_papers` view, unique indexes on `papers` PMID and `lower(doi)`, and new columns on `papers` and `digest_papers`. The upgrade steps are in the header of `schema.sql`. The rebuilt file has not yet been run against a fresh database.
+- **Digest cron.** The four separate digest lines are replaced by `bin/research-digest.sh` (weekly), plus `bin/interest-drift.sh` and `bin/digest-qc.sh`. Run folders are named `runs/<YYYYMMDDTHHMMSS>/` and pruned after 56 days.
+- **Librarian cron.** Replace the `claude -p "run the vault-librarian agent"` line with `0 4 * * 2,5 $REPO/claude-code-agents/run-vault-librarian.sh` (no redirect). Reports go to `$REPORT_DIR` (default `$NAV_DIR/health-reports`).
+- **Frontend routes.** `/` is now Curated picks, the weekly digest moved to `/digest`, and `/library` redirects to `/`.
+- **`add-paper.py` exits 1** when any import fails, and treats positional DOIs and URLs as identifiers to resolve. Scripts that call it should check the exit code.
+- **New Python dependencies:** `scikit-learn`, `beautifulsoup4`, `defusedxml`; the `paper-qa` upper bound is removed. Re-run `pip install -r vault-pipeline/requirements.txt`.
+- **`.env.example`** is regrouped and every optional variable is commented out with its default. `UNPAYWALL_EMAIL` is removed (nothing read it). `RESEARCHER_PROFILE` is read only by `generate-summary.py`.
+
+### vault-pipeline
+
+- Full-text ladder in `fulltext_tier.py`: abstract-only < PDF < publisher HTML < JATS. Intake, dedup and the upgraders consult it, and text only moves up. New `enrichment_status` values `epmc` and `publisher-html`.
+- Europe PMC is used to discover PMCIDs PubMed has not linked yet; text comes from NCBI with Europe PMC as a backup.
+- `add-paper.py`: DOIs and PubMed or doi.org URLs as positional arguments; `--html URL [--doi] [--selector]` for open publisher pages behind a quality gate and a tier guard; `--via LABEL`; retries with backoff and a `LOOKUP FAILED` summary line; `--biorxiv` upgrades an abstract-only stub in place.
+- `extract-mhtml.py` ingests a page saved from a browser as `publisher-html`.
+- `upgrade-stubs.py` phase 3 replaces publisher HTML with JATS when it appears. `check-duplicates.py` keeps the higher full-text tier, and dedup runs twice (before and after enrichment).
+- Sidecars in `$NAV_DIR`: `_added-dates.json`, written at intake (`added_dates.py`, `added-dates-backfill.py`), and `_organism-facet.json`, on demand (`extract-organism.py`).
+- `sync-vault.sh`: a new step retries JATS for up to 5 abstract-only preprint stubs a night (DOIs read from frontmatter and shape-checked); `embed` runs only if `update` succeeded; never a forced re-embed.
+- Every nightly `claude -p` call (`enrich-llm.py`, `integrate-paper.sh`, cluster labelling) runs with zero tools, wraps paper text in untrusted-content markers, and passes the model's JSON by file. `claude_cli.py` and `resolve-claude.sh` find the binary under cron, set `DISABLE_AUTOUPDATER=1` and retry once.
+- `qmd-openrouter.sh`: optional memory cap with `QMD_MEM_MAX`.
+- PaperQA2 defaults to `openrouter/anthropic/claude-sonnet-5.5`, with an optional dedicated key, `OPENROUTER_API_KEY_PAPERQA`.
+- New optional env vars: `ADDED_DATES_FILE`, `QMD_MEM_MAX`, `NCBI_API_KEY`, `INTEGRATE_MODEL`, `VENV_PYTHON`, `QMD_COLLECTION`, `QMD_INDEX`, `EMBEDDING_DIMS`, `LEIDEN_RESOLUTION`, `SOFT_PERCENTILE`, `PQA_LLM`, `PQA_SUMMARY_LLM`, `PQA_EMBEDDING_MODEL`, `DOCLING_BIN`. `CLAUDE_BIN` is now optional.
+
+### research-digest
+
+- Topics as data: `config/topics.json`, validated fail-closed by `topics.js`, changed only by `topic-apply.js` (`add`, `edit`, `fade`, `retire`, `reactivate`), checked first by `topic-check.js`.
+- Living Interests: `interest-drift.js` runs monthly, compares what you added to the vault with your topics, and proposes topics as suggestion cards on the digest page. An accepted card is applied by Step 0 of the next weekly run, before polling.
+- New scripts: `digest-qc.js` (weekly QC), `digest-stats.js` (read-only stats), `retry-queue.js`, `notify.js` (`DIGEST_ALERT_CMD`), `claude-p-args.js` (zero-tool flags for every `claude -p` call), and the `bin/` wrappers.
+- `poll-journals.js`: bioRxiv now pages through every record (it had seen about 1% of preprints), PubMed windows on Entrez date, and `--since` and `--only` for backfills. `poll-grants.js` detects new awards (`new_awards_only`).
+- Frontend: a `/digest` page with one-click Save and "Done reviewing", Curated picks at `/`, grant flags, the topic suggestion card, and API routes `save`, `library-state`, `dismiss-batch`, `flag-grant`, `topic-suggestions` and `topic-decision`.
+- New env vars: `DIGEST_ENV_FILE`, `NODE_BIN`, `DIGEST_TOPICS_FILE`, `DIGEST_JOURNALS_CONFIG`, `DIGEST_EMPTY_MCP_CONFIG`, `DIGEST_MODEL`, `DIGEST_EFFORT`, `DIGEST_GRANT_RELEVANCE_THRESHOLD`, `DIGEST_ALERT_CMD`, `DIGEST_TZ`, `DIGEST_RUN_WEEKDAY`, `DIGEST_RETENTION_DAYS`, `TOPIC_SUGGESTIONS_ENV`, `DIGEST_ADDED_DATES`, `DIGEST_ADDED_DATES_REPAIR_CMD`.
+- Tests: 155 in `pipeline/` and 95 in `frontend/`, no network.
+
+### claude-code-skills
+
+- Six skills: new `/new-topic` adds, fades or retires a digest topic through `topic-check.js` and `topic-apply.js`.
+- `/consensus-check` Step 4 called a PubMed MCP tool that never existed; all skills now use `pubmed-helper.py`.
+- `/add-papers` documents the publisher-HTML and saved-page routes and the `LOOKUP FAILED` line.
+
+### claude-code-agents
+
+- The vault librarian has two modes in one file. Interactive runs use the shell. Unattended runs (`run-vault-librarian.sh`) have no shell, web or MCP servers and read a facts file written by `vault-health-collect.sh`; the wrapper writes a status file under `~/.local/state/ai-literature-os/cron-health/` and exits non-zero on failure.
+- The report gains core versus total cluster size and a DIFFUSE flag (total/core of 3 or more; the fix is a lower `--percentile`), `[NEW]` / `[RE-FLAG]` / `[KNOWN COSMETIC]` tags tied to your fix log, and PaperQA2 index cruft measured as KB per paper.
+- New env vars: `REPORT_DIR`, `FIX_LOG`, `LIBRARIAN_STATE_DIR`, `LIBRARIAN_MODEL`, `LIBRARIAN_VSEARCH_QUERY`, `PQA_BASELINE_KB_PER_PAPER`, `OTHER_EMBED_LOG`, `DIGEST_RUNS_DIR`.
+
+### Docs
+
+- New: [`docs/unattended-claude.md`](docs/unattended-claude.md) (Pattern Z, zero tools; Pattern R, restricted allowlist), [`docs/examples/claude-p-lint.sh`](docs/examples/claude-p-lint.sh), and [`docs/lessons-learned.md`](docs/lessons-learned.md).
+- README reorganized around the three parts, with diagrams in `docs/img/`. `ARCHITECTURE.md`, setup, customization, the crontab and `.env.example` brought up to date with the code.
+
 ## v0.3.0 — 2026-05-18
 
 Two new Claude Code skills shipped: `/critique` (adversarial review of a draft) and `/consensus-check` (optional, Consensus.app integration for claim-defensibility checking). The pair is independent; either can be installed alone.
