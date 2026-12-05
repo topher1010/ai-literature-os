@@ -21,18 +21,18 @@ re-indexing changed papers.
 
 Required env: VAULT_DIR, OPENROUTER_API_KEY.
 Optional env:
-    OPENROUTER_API_KEY_PAPERQA — separate billing key for PaperQA2 calls;
+    OPENROUTER_API_KEY_PAPERQA: separate billing key for PaperQA2 calls;
                                  overrides OPENROUTER_API_KEY when set.
-    PQA_INDEX_DIR              — path to index dir (default: $NAV_DIR/paperqa-index).
-    NAV_DIR                    — used to derive PQA_INDEX_DIR if unset.
-    PQA_LLM                    — answer-synthesis model
+    PQA_INDEX_DIR:             path to index dir (default: $NAV_DIR/paperqa-index).
+    NAV_DIR:                   used to derive PQA_INDEX_DIR if unset.
+    PQA_LLM:                   answer-synthesis model
                                  (default: openrouter/anthropic/claude-sonnet-5.5).
-    PQA_SUMMARY_LLM            — evidence-summary model
+    PQA_SUMMARY_LLM:           evidence-summary model
                                  (default: openrouter/anthropic/claude-haiku-4.5).
-    PQA_EMBEDDING_MODEL        — embedding model
+    PQA_EMBEDDING_MODEL:       embedding model
                                  (default: openrouter/google/gemini-embedding-2-preview).
 
-All model calls go through OpenRouter — no Anthropic-direct API key is needed
+All model calls go through OpenRouter; no Anthropic-direct API key is needed
 (PaperQA2 invokes Sonnet/Haiku for synthesis through the OpenRouter route).
 """
 

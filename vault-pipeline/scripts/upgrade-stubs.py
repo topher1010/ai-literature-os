@@ -32,7 +32,7 @@ Run in cron via sync-vault.sh. Processes up to --batch N papers per run.
 Network failures (timeouts, dropped connections, 5xx) are logged and the paper
 is left as it is; it is re-checked on the next run. They never abort the batch.
 
-Required env: VAULT_DIR. Optional: LOG_DIR (default /tmp).
+Required env: VAULT_DIR. Optional: LOG_DIR (default ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs).
 
 Usage:
     python upgrade-stubs.py --all           # Check all eligible papers
@@ -58,7 +58,7 @@ from fulltext_tier import fulltext_tier
 # ── Configuration ──────────────────────────────────────────────────────────────
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
-LOG_DIR = Path(os.environ.get("LOG_DIR", "/tmp")).expanduser()
+LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
 LOG_FILE = LOG_DIR / "upgrade-stubs.log"
 NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 EPMC_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
@@ -78,6 +78,7 @@ def log(msg):
     line = f"[{ts}] {msg}"
     print(line)
     try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with open(LOG_FILE, "a") as f:
             f.write(line + "\n")
     except OSError:

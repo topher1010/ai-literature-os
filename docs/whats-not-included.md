@@ -67,7 +67,7 @@ A few are practical (the vault content, the keys — those are obviously yours).
 
 - **No data analysis** keeps the system focused. A literature OS that also did bench data would be a lab platform, which is a much bigger product than one researcher's tooling.
 - **No writing assistance** keeps the system aligned with NIH and journal policies and avoids the "AI ghostwriter" framing. The system helps you find evidence; what you do with it is your authorial work.
-- **No turnkey demo experience** is a values choice. The system rewards investment. A scientist who runs through setup, builds their own vault, and customizes the scoring will get a useful tool. A scientist looking for a one-click product should look elsewhere — the system isn't trying to be that.
+- **No turnkey product** is a values choice. The system rewards investment. A scientist who runs through setup, builds their own vault, and customizes the scoring will get a useful tool. The tiny demo below is a first look, not a substitute. A scientist looking for a one-click product should look elsewhere; the system isn't trying to be that.
 
 ## What if I just want to try it?
 

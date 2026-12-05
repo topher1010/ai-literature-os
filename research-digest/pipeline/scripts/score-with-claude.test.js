@@ -1,4 +1,4 @@
-// Tests for score-with-claude.js — the pure decideAbort() threshold helper,
+// Tests for score-with-claude.js: the pure decideAbort() threshold helper,
 // validateScores(), the scoreAll() loop against a stub scorer, and one
 // end-to-end subprocess run with a stub `claude` binary and no Supabase.
 //

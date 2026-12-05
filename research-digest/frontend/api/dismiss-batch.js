@@ -1,6 +1,6 @@
 // Vercel Serverless Function: POST /api/dismiss-batch
 // Records a "Done reviewing" dismissal for one weekly batch in Supabase
-// (public.dismissed_batches). Admin auth required. Idempotent — re-dismissing
+// (public.dismissed_batches). Admin auth required. Idempotent: re-dismissing
 // the same batch is a no-op via PostgREST's merge-duplicates resolution.
 
 'use strict';

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * topic-apply.js — the deterministic writer for config/topics.json.
+ * topic-apply.js: the deterministic writer for config/topics.json.
  * Never edit topics.json by hand once it is in use; this is the only writer.
  *
  * Adds, edits, fades, retires or reactivates a topic:

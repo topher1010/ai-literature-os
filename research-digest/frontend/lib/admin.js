@@ -1,12 +1,12 @@
-/* ── lib/admin.js — shared admin shell for every page ──
+/* ── lib/admin.js: shared admin shell for every page ──
  *
  * Cookie check, login/logout modal, the admin-only /api/library-state
  * snapshot, and the vault-state labels used by both the digest and the
  * curated-picks pages. Plain script; exposes window.DigestAdmin.
  *
  * Identifier conventions (mirrors api/_lib/library.js):
- *   digest_papers.paper_id — pipeline slug (DOI with `/`→`_`, `.`→`-`, else pmid_<pmid>)
- *   papers.paper_id        — raw PMID if present, else raw DOI
+ *   digest_papers.paper_id: pipeline slug (DOI with `/`→`_`, `.`→`-`, else pmid_<pmid>)
+ *   papers.paper_id:        raw PMID if present, else raw DOI
  */
 (function (global) {
   'use strict';
@@ -27,7 +27,7 @@
     document.body.classList.add('admin-mode');
     if (btn) {
       btn.textContent = 'Logout';
-      btn.title = 'Logged in as admin — click to log out';
+      btn.title = 'Logged in as admin (click to log out)';
     }
   };
 
@@ -133,7 +133,7 @@
   };
 
   // Admin-only snapshot of every library row. Resolves to
-  // { rows, map, pendingCount } or null when the request fails — callers must
+  // { rows, map, pendingCount } or null when the request fails; callers must
   // render "state unavailable" on null rather than treating cards as unsaved.
   DigestAdmin.loadLibraryState = async function () {
     try {

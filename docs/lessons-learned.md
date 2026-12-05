@@ -8,7 +8,7 @@ This is the personal part of the repo. From April to December 2026 I kept a log 
 
 In December I found that the nightly search-index update had been failing since about mid-November, leaving 23 papers and 78 notes out of search. The error was logged every night, and I found it only when an intake step failed in front of me.
 
-What changed: each AI-dependent job writes a status file, ok or fail with a reason, and exits with an error when it fails. The December error still only logs, and alerting on it is an open item.
+What changed: the health-check job writes a status file, ok or fail with a reason, and exits with an error when it fails. In this repo the nightly sync and the digest wrapper still only log. The December error still only logs, and alerting on it is an open item.
 
 ### An agent told to call a tool that does not exist carries on without it
 
@@ -33,7 +33,7 @@ Several nightly steps call the Claude Code CLI (`claude -p`). It is installed pe
 - In October the CLI updated itself mid-loop. 4 of 10 papers failed, and the job status said ok.
 - In November another long-running session re-installed the CLI every 30 minutes, leaving the path empty for about 3 seconds, and a labelling call landed in that gap.
 
-What changed: scheduled jobs and the long-running session run with auto-update off, and jobs find the binary at run time and retry once if it disappears mid-run.
+What changed: scheduled jobs and the long-running session run with auto-update off, and jobs find the binary at run time. The nightly vault steps and the health checker retry once if it disappears mid-run; the digest re-scores a failed batch on its next weekly run.
 
 ## Mistakes that cost money or data
 
@@ -43,13 +43,13 @@ In early May the vector store lost almost everything: 155 rows left against 16,4
 
 Before paying for a second full re-embed in a week, I asked why the store had broken and had another session check the diagnosis. The re-embed cost about $1.42; the larger cost was a few days of broken topic maps. It also left 70 chunks missing after API errors, which QMD would never have retried, because it checks only each document's first chunk. Weeks later I found one likely source: my local intake skill had called QMD directly, skipping the wrapper, since the day I wrote it.
 
-What changed: [patched QMD](../vault-pipeline/qmd-patches/README.md) refuses to drop a populated vector table without an override variable, and every call goes through [`qmd-openrouter.sh`](../vault-pipeline/scripts/qmd-openrouter.sh). [`sync-vault.sh`](../vault-pipeline/scripts/sync-vault.sh) compares stored and logged rows after every embed and checks for gaps in each document's chunks. [`relate-papers.sh`](../vault-pipeline/scripts/relate-papers.sh) refuses to shrink the neighbor file by more than half. When the QMD guard fires, find the call that skipped the wrapper; setting the override would wipe the store.
+What changed: [patched QMD](../vault-pipeline/qmd-patches/README.md) refuses to drop a populated vector table without an override variable, and every call goes through [`qmd-openrouter.sh`](../vault-pipeline/scripts/qmd-openrouter.sh). [`sync-vault.sh`](../vault-pipeline/scripts/sync-vault.sh) compares stored and logged rows after every embed and checks for gaps in each document's chunks. [`relate-papers.sh`](../vault-pipeline/scripts/relate-papers.sh) refuses to shrink the neighbor file by more than half once it holds 100 or more entries. When the QMD guard fires, find the call that skipped the wrapper; setting the override would wipe the store.
 
 ### Measure a process before you limit it
 
 After the search tool ran away with memory four times (once to 13.7 GB on a 15 GB laptop), a 4 GB ceiling was added without measuring normal use. Vector search needs about 6.4 GB, so every interactive vector search was killed, and a defect in how the cap was applied made every scheduled index run fail for nine nights. The first repair exited cleanly everywhere while quietly removing the ceiling from the longest-running search process.
 
-What changed: the ceiling is 10 GB, set from a measured working set, and is checked by reading the live limit off a running process.
+What changed: my ceiling is 10 GB, set from a measured working set, and is checked by reading the live limit off a running process. In this repo the ceiling is optional: `QMD_MEM_MAX` is unset by default.
 
 ## The health checker needs checking
 
@@ -79,7 +79,7 @@ The checker runs from cron, so it missed the interactive half of the memory fail
 
 In October I reviewed what each scheduled AI call could do. The flag I had used to remove tools did nothing, so the steps that read paper text, which I do not control, ran as full agents, and the checker had shell, database-write and web access. The integration script also pasted the model's JSON reply into Python source, so a crafted reply could have run code.
 
-What changed: those steps run with no tools, untrusted text is wrapped in markers that identify it as data, and the model's JSON is passed as a file. The checker has no shell or web access and writes only to its reports folder. Digest scoring cost per candidate paper roughly halved afterwards, which fits calls that no longer carry tool definitions.
+What changed: those steps run with no tools, untrusted text is wrapped in markers that identify it as data, and the integration script passes the model's JSON to its patcher as a file. The checker has no shell or web access and writes only to its reports folder. Digest scoring cost per candidate paper roughly halved afterwards, which fits calls that no longer carry tool definitions.
 
 ## PubMed and preprint metadata
 

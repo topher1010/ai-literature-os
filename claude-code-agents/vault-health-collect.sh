@@ -23,7 +23,8 @@
 # Environment (from $ENV_FILE, default ~/.config/ai-literature-os.env):
 #   VAULT_DIR, NAV_DIR           required
 #   REPORT_DIR                   where dated reports live (default: $NAV_DIR/health-reports)
-#   LOG_DIR                      where sync-vault.sh logs (default: /tmp)
+#   LOG_DIR                      where sync-vault.sh logs
+#                                (default: ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs)
 #   QMD_COLLECTION               default: science
 #   QMD_INDEX                    default: ~/.cache/qmd/index.sqlite
 #   PQA_INDEX_DIR                default: $NAV_DIR/paperqa-index
@@ -51,7 +52,7 @@ NAV="$NAV_DIR"
 HR="${REPORT_DIR:-$NAV_DIR/health-reports}"
 COLLECTION="${QMD_COLLECTION:-science}"
 INDEX="${QMD_INDEX:-$HOME/.cache/qmd/index.sqlite}"
-SYNC_SRC="${LOG_DIR:-/tmp}/sync-vault.log"
+SYNC_SRC="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
 OTHER_SRC="${OTHER_EMBED_LOG:-}"
 RUNS_DIR="${DIGEST_RUNS_DIR:-$REPO/research-digest/pipeline/runs}"
 QMD_WRAPPER="${QMD_WRAPPER:-$REPO/vault-pipeline/scripts/qmd-openrouter.sh}"

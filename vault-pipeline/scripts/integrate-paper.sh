@@ -47,7 +47,8 @@ unset CLAUDECODE 2>/dev/null || true
 
 : "${VAULT_DIR:?VAULT_DIR not set; configure in $ENV_FILE}"
 
-LOG_DIR="${LOG_DIR:-/tmp}"
+LOG_DIR="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}"
+mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/integrate-paper.log"
 MAX_BATCH=3
 DRY_RUN=false
@@ -110,14 +111,16 @@ INTEGRATED=0
 
 # ── Collect current tag vocabulary from vault ───────────────────────────────
 # Top-200 tags by frequency so the LLM preferentially reuses established
-# vocabulary instead of inventing synonyms.
+# vocabulary instead of inventing synonyms. Only tags matching the patcher's
+# tag pattern pass, so earlier model output cannot carry text into the prompt
+# outside the untrusted-content markers.
 
 EXISTING_TAGS=$(grep -h "^tags:" "$VAULT_DIR"/*.md 2>/dev/null \
     | sed 's/^tags:\s*\[//; s/\]$//' \
     | tr ',' '\n' \
     | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//' \
     | grep -v -x -E 'abstract-only|pubmed|pmcid|llm|failed|preprint|in-review|in-press' \
-    | grep -v '^$' \
+    | grep -x -E '[a-z0-9][a-z0-9-]{0,59}' \
     | sort | uniq -c | sort -rn \
     | head -200 \
     | awk '{print $2}' \
@@ -216,41 +219,32 @@ ${PAPER_TEXT}
         continue
     fi
 
-    KEY_FINDINGS=$(echo "$JSON" | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-for f in d.get('key_findings', []):
-    print(f)
-" 2>/dev/null)
-
-    TAGS=$(echo "$JSON" | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-tags = d.get('tags', [])
-print('[' + ', '.join(f'\"{t}\"' for t in tags) + ']')
-" 2>/dev/null)
-
-    if $DRY_RUN; then
-        echo "    [DRY RUN] Would patch $fname:"
-        echo "      tags: $TAGS"
-        echo "      key_findings: $(echo "$KEY_FINDINGS" | head -2)..."
-        continue
-    fi
-
-    # ── Patch frontmatter using Python (safe YAML manipulation) ─────────
+    # ── Validate and patch frontmatter in Python ────────────────────────
 
     # The model's response is data: it reaches the fixed Python below through
     # a file and argv, never through its source. The heredoc is quoted
-    # ('PYPATCH') so the shell expands nothing inside it.
+    # ('PYPATCH') so the shell expands nothing inside it. The patcher accepts
+    # only a JSON object whose tags and key_findings are lists of strings:
+    # tags must match ^[a-z0-9][a-z0-9-]*$ (others are dropped), findings are
+    # collapsed to one line and length-capped, and every value is written as a
+    # JSON-quoted string, which is always a valid YAML scalar. A reply with no
+    # valid tags or no valid findings left skips the paper.
     JSON_FILE=$(mktemp)
     printf '%s\n' "$JSON" > "$JSON_FILE"
     PATCH_STATUS=0
-    python3 - "$filepath" "$JSON_FILE" << 'PYPATCH' || PATCH_STATUS=$?
+    python3 - "$filepath" "$JSON_FILE" "$DRY_RUN" << 'PYPATCH' 2> >(tee -a "$LOG_FILE" >&2) || PATCH_STATUS=$?
 import re, json, sys
 from pathlib import Path
 from datetime import date
 
+MAX_TAGS, MAX_TAG_LEN = 15, 60
+MAX_FINDINGS, MAX_FINDING_LEN = 10, 600
+TAG_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
+# Control characters, YAML/Unicode line breaks and lone surrogates.
+BREAKS_RE = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+')
+
 filepath = Path(sys.argv[1])
+dry_run = sys.argv[3] == "true"
 text = filepath.read_text(encoding="utf-8", errors="replace")
 
 try:
@@ -260,8 +254,53 @@ except json.JSONDecodeError:
     print("    ERROR: JSON parse failed in patcher", file=sys.stderr)
     sys.exit(1)
 
-tags = data.get("tags", [])
-key_findings = data.get("key_findings", [])
+if not isinstance(data, dict):
+    print("    ERROR: reply is not a JSON object", file=sys.stderr)
+    sys.exit(1)
+
+raw_tags = data.get("tags")
+raw_findings = data.get("key_findings")
+if not isinstance(raw_tags, list) or not isinstance(raw_findings, list):
+    print("    ERROR: tags and key_findings must be lists", file=sys.stderr)
+    sys.exit(1)
+
+tags, dropped = [], 0
+for t in raw_tags:
+    t = t.strip().lower() if isinstance(t, str) else ""
+    if not t or len(t) > MAX_TAG_LEN or not TAG_RE.match(t):
+        dropped += 1
+        continue
+    if t not in tags and len(tags) < MAX_TAGS:
+        tags.append(t)
+
+key_findings = []
+for f in raw_findings:
+    if not isinstance(f, str):
+        dropped += 1
+        continue
+    f = " ".join(BREAKS_RE.sub(" ", f).split())
+    if not f:
+        dropped += 1
+        continue
+    if len(f) > MAX_FINDING_LEN:
+        f = f[:MAX_FINDING_LEN].rstrip() + "..."
+    if len(key_findings) < MAX_FINDINGS:
+        key_findings.append(f)
+
+if dropped:
+    print(f"    WARN: dropped {dropped} invalid tag(s)/finding(s)", file=sys.stderr)
+if not tags or not key_findings:
+    print("    ERROR: no valid tags or no valid key_findings in reply", file=sys.stderr)
+    sys.exit(1)
+
+def q(value):
+    return json.dumps(value, ensure_ascii=False)
+
+if dry_run:
+    print(f"    [DRY RUN] Would patch {filepath.name}:")
+    print("      tags: [" + ", ".join(q(t) for t in tags) + "]")
+    print("      key_findings: " + " | ".join(key_findings[:2]) + " ...")
+    sys.exit(0)
 
 fm_match = re.match(r'^---\s*\n(.*?)\n---', text, re.DOTALL)
 if not fm_match:
@@ -272,19 +311,19 @@ fm_text = fm_match.group(1)
 after_fm = text[fm_match.end():]
 
 new_fields = {}
-new_fields["tags"] = "[" + ", ".join(f'"{t}"' for t in tags) + "]"
+new_fields["tags"] = "[" + ", ".join(q(t) for t in tags) + "]"
 new_fields["integrated"] = str(date.today())
 
 existing_kf = re.search(r'^key_findings:\s*\[(.+?)\]', fm_text, re.MULTILINE | re.DOTALL)
 if key_findings:
-    kf_yaml = "key_findings:\n" + "\n".join(f'  - "{f}"' for f in key_findings)
+    kf_yaml = "key_findings:\n" + "\n".join(f'  - {q(f)}' for f in key_findings)
     if existing_kf or re.search(r'^key_findings:', fm_text, re.MULTILINE):
         fm_text = re.sub(r'^key_findings:.*?(?=^\w|\Z)', '', fm_text, flags=re.MULTILINE | re.DOTALL)
     fm_text = fm_text.rstrip() + "\n" + kf_yaml + "\n"
 
 tags_yaml = "tags: " + new_fields["tags"]
 if re.search(r'^tags:', fm_text, re.MULTILINE):
-    fm_text = re.sub(r'^tags:.*$', tags_yaml, fm_text, flags=re.MULTILINE)
+    fm_text = re.sub(r'^tags:.*$', lambda _m: tags_yaml, fm_text, flags=re.MULTILINE)
 else:
     fm_text = fm_text.rstrip() + "\n" + tags_yaml + "\n"
 
@@ -303,6 +342,7 @@ PYPATCH
         echo "    ERROR: patcher failed for $fname (exit $PATCH_STATUS); skipping" | tee -a "$LOG_FILE"
         continue
     fi
+    $DRY_RUN && continue
 
     echo "    Done: $fname" | tee -a "$LOG_FILE"
     INTEGRATED=$((INTEGRATED + 1))

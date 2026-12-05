@@ -35,7 +35,7 @@ if [ -f "$ENV_FILE" ]; then set -a; source "$ENV_FILE"; set +a; fi
 
 : "${VAULT_DIR:?VAULT_DIR not set; configure in $ENV_FILE}"
 
-LOG_DIR="${LOG_DIR:-/tmp}"
+LOG_DIR="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}"
 LOGFILE="$LOG_DIR/sync-vault.log"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_PYTHON="${VENV_PYTHON:-$HOME/.venvs/ai-literature-os/bin/python}"

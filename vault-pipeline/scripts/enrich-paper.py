@@ -22,7 +22,7 @@ Usage:
     python enrich-paper.py --dry-run FILE    # Preview changes without writing
     python enrich-paper.py --force FILE      # Re-fetch even if PMID present
 
-Required env: VAULT_DIR. Optional: LOG_DIR (default /tmp).
+Required env: VAULT_DIR. Optional: LOG_DIR (default ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs).
 """
 
 import argparse
@@ -41,7 +41,7 @@ import xml.etree.ElementTree as ET
 # ── Configuration ──────────────────────────────────────────────────────────────
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
-LOG_DIR = Path(os.environ.get("LOG_DIR", "/tmp")).expanduser()
+LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
 LOG_FILE = LOG_DIR / "enrich-paper.log"
 NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 RATE_LIMIT_DELAY = 0.4   # stay under 3 req/sec (NCBI limit without API key)
@@ -101,6 +101,7 @@ def log(msg):
     line = f"[{ts}] {msg}"
     print(line)
     try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with open(LOG_FILE, "a") as f:
             f.write(line + "\n")
     except OSError:

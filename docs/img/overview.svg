@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 1212" role="img" aria-labelledby="t d">
   <title id="t">ai-literature-os overview</title>
-  <desc id="d">Three parts, top to bottom. The intake pipeline: papers come in three ways (PDF conversion with Docling, the /add-papers skill by PMID or DOI, and a weekly research digest that finds new papers and scores them against your topics), then nightly processing enriches them from PubMed and PMC, tags them with an LLM, embeds them through OpenRouter and clusters them. The Science Vault: papers as plain markdown, with a navigation layer beside them (topic maps, paper neighbors, sidecars, the PaperQA2 index). Grounded thinking: agents search, synthesize with passage citations, critique drafts and brainstorm from the vault, while a vault librarian checks the pipeline's health twice a week.</desc>
+  <desc id="d">Three parts, top to bottom. The intake pipeline: papers come in three ways (PDF conversion with Docling, the /add-papers skill by PMID or DOI, and a weekly research digest that finds new papers and scores them against your topics; an importer for the papers you save there is not included), then nightly processing enriches them from PubMed and PMC, tags them with an LLM, embeds them through OpenRouter and clusters them. The Science Vault: papers as plain markdown, with a navigation layer beside them (topic maps, paper neighbors, sidecars, the PaperQA2 index). Grounded thinking: agents search, synthesize with passage citations, critique drafts and brainstorm from the vault, while a vault librarian checks the pipeline's health twice a week.</desc>
   <style>
     .s { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .m { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
@@ -46,8 +46,8 @@
     <rect class="box" x="296" y="339.333" width="308" height="120.667" rx="12" fill="#FFFFFF" stroke="#9DCBC3" stroke-width="1.5"/>
     <text x="316" y="377.333" class="s" font-size="17" fill="#1F2328" font-weight="700">Weekly research digest</text>
     <text x="316" y="403.333" class="s" font-size="15" fill="#4E5661">
-      <tspan x="316">Finds new papers and scores</tspan>
-      <tspan x="316" dy="21">them against your topics</tspan>
+      <tspan x="316">Finds and scores new papers;</tspan>
+      <tspan x="316" dy="21">saved papers: importer not included</tspan>
     </text>
   </g>
   <g>
@@ -79,7 +79,7 @@
   </g>
   <path class="arrow" d="M608,124.333 L649,124.333" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
   <path class="arrow" d="M608,262 L649,262" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
-  <path class="arrow" d="M608,399.667 L649,399.667" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-intake)"/>
+  <path class="arrow" d="M608,399.667 L649,399.667" fill="none" stroke="#2A8378" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#ah-intake)"/>
 
   <!-- 2. Science Vault -->
   <rect class="band" x="56" y="536" width="928" height="246" rx="20" fill="#F0EFFA"/>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * backfill-entities.js — one-time decode of HTML entities already stored in
+ * backfill-entities.js: one-time decode of HTML entities already stored in
  * digest_papers (title, authors, journal, abstract). PubMed XML carries
  * numeric and named character references (`Salm&#xf3;n`, `&amp;`); the site
  * escapes everything it renders, so undecoded entities display literally.

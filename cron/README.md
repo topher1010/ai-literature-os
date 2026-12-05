@@ -39,4 +39,4 @@ The vault-pipeline scripts that call `claude -p` (`enrich-llm.py`, `integrate-pa
 
 The librarian wrapper also raises `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`claude -p` otherwise stops background tasks after 10 minutes, about how long a librarian run takes), writes its own log, and writes a status file under `~/.local/state/ai-literature-os/cron-health/` that a separate monitor can watch.
 
-The digest wrappers use `$CLAUDE_BIN` or `claude` on `PATH`, and `$NODE_BIN` or `node` on `PATH`. Cron's `PATH` is minimal, so set both in the env file.
+The digest wrappers (`research-digest.sh`, `interest-drift.sh`) resolve `claude` in the same order, set `DISABLE_AUTOUPDATER=1`, and stop with a `FATAL:` line if it is not found. They do not retry a vanished binary; the weekly run's failed scoring batches go to its retry queue for the next run. They use `$NODE_BIN` or `node` on `PATH`; cron's `PATH` is minimal, so set `NODE_BIN` in the env file.

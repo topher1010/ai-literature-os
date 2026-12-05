@@ -37,7 +37,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # re-embed, relate, cluster, re-index. Idempotent; safe to run nightly even if
 # nothing changed. The Claude-CLI steps find the `claude` binary themselves
 # (resolve-claude.sh / claude_cli.py), so cron's minimal PATH is fine.
-# Logs: $LOG_DIR/sync-vault.log (defaults to /tmp/sync-vault.log)
+# Logs: $LOG_DIR/sync-vault.log (default LOG_DIR:
+# ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs)
 # 0 0 * * * $REPO/vault-pipeline/scripts/sync-vault.sh >> $HOME/.cache/sync-vault-cron.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -45,7 +46,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # ─────────────────────────────────────────────────────────────────────────────
 # Uncomment and customize if you have a second QMD collection (e.g. personal
 # notes). It runs at 1 AM, after the midnight vault sync.
-# 0 1 * * * ( $REPO/vault-pipeline/scripts/qmd-openrouter.sh update && $REPO/vault-pipeline/scripts/qmd-openrouter.sh embed --collection brain ) >> $HOME/.cache/other-embed.log 2>&1
+# 0 1 * * * ( $REPO/vault-pipeline/scripts/qmd-openrouter.sh update && $REPO/vault-pipeline/scripts/qmd-openrouter.sh embed --collection notes ) >> $HOME/.cache/other-embed.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Vault librarian — Tue/Fri 4 AM health check
@@ -103,9 +104,10 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 #   `nvm install` of a newer Node does not strand them. They also export
 #   DISABLE_AUTOUPDATER=1 for their own calls and retry once if the binary
 #   vanishes mid-run (another Claude Code session updating the shared install).
-# - The digest wrappers use $CLAUDE_BIN, else `claude` on PATH, and $NODE_BIN,
-#   else `node` on PATH. Set both in the env file.
+# - The digest wrappers find `claude` the same way as the pipeline scripts
+#   ($CLAUDE_BIN, PATH, newest nvm install, ~/.local/bin) and use $NODE_BIN,
+#   else `node` on PATH. Set NODE_BIN in the env file.
 # - Before adding a scheduled `claude -p` job of your own, read
 #   docs/unattended-claude.md.
-# - Cron output in /tmp is lost on reboot. Point LOG_DIR somewhere persistent
-#   if you want run history.
+# - Cron output in /tmp is lost on reboot. Keep LOG_DIR and your cron log
+#   files somewhere persistent if you want run history.

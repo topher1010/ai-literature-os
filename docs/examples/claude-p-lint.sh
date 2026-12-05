@@ -51,6 +51,10 @@ NOT_A_CALL = [
     re.compile(r"^\s*(async\s+)?function\b"),
     re.compile(r"^\s*def\b"),
 ]
+# A JS call whose arguments start on the next lines: execFileSync(\n  bin,\n  ['-p', ...]).
+# The site is the opening line; the next three lines are joined and matched with INVOKE_JS.
+OPENS_CALL = re.compile(r"\b(execFileSync|execFile|spawn|spawnSync)\(\s*$")
+INVOKE_JS = INVOKE[6]
 MARKER = re.compile(r"claude-p-lint:\s*(pattern-z|pattern-r bash|pattern-r|exempt(?:\s+\S.*)?)")
 # Indirection: shell array expansion, JS spread, Python star-args.
 INDIRECT = [
@@ -179,7 +183,10 @@ def lint(roots):
         lines = text.split("\n")
         in_docstring = docstring_mask(path, lines)
         for i, line in enumerate(lines):
-            if in_docstring[i] or is_comment(line) or not any(p.search(line) for p in INVOKE) or any(p.search(line) for p in NOT_A_CALL):
+            if in_docstring[i] or is_comment(line) or any(p.search(line) for p in NOT_A_CALL):
+                continue
+            if not any(p.search(line) for p in INVOKE) and not (
+                    OPENS_CALL.search(line) and INVOKE_JS.search("\n".join(lines[i:i + 4]))):
                 continue
             sites += 1
             where = f"{path}:{i + 1}"
@@ -235,6 +242,15 @@ const ZERO_TOOL_FLAGS = ['--tools', '', '--mcp-config', '/etc/ai-lit/empty-mcp.j
 // claude-p-lint: pattern-z
 const out = execFileSync(bin, ['-p', ...ZERO_TOOL_FLAGS, '--output-format', 'json'], { input: prompt });
 ''',
+    "good-js-multiline.js": '''
+// claude-p-lint: pattern-z
+const raw = execFileSync(
+  CLAUDE_BIN,
+  ['-p', '--output-format', 'json', ...ZERO_TOOL_FLAGS],
+  { input: prompt }
+);
+const ZERO_TOOL_FLAGS = ['--tools', '', '--mcp-config', 'empty-mcp.json', '--strict-mcp-config', '--permission-prompts', 'none'];
+''',
     "good-py-list.py": '''
 # claude-p-lint: pattern-z
 result = subprocess.run([CLAUDE_BIN, "-p", "--tools", "", "--mcp-config", "/etc/empty-mcp.json",
@@ -283,6 +299,13 @@ subprocess.run([CLAUDE_BIN, "-p", "--tools", "", "--mcp-config", "empty-mcp.json
     "bad-unknown-builder.js": '''
 // claude-p-lint: pattern-z
 execFileSync(bin, ['-p', ...FLAGS_FROM_ELSEWHERE]);
+''',
+    "bad-js-multiline-no-marker.js": '''
+const raw = execFileSync(
+  CLAUDE_BIN,
+  ['-p', '--output-format', 'json'],
+  { input: prompt }
+);
 ''',
     "bad-exempt-no-reason.sh": '''
 # claude-p-lint: exempt

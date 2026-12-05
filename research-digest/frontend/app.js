@@ -1,9 +1,9 @@
-/* ── Research Digest — app.js (weekly digest page, /digest) ──
+/* ── Research Digest: app.js (weekly digest page, /digest) ──
  *
  * Reads digest_papers + dismissed_batches with the anon key. Admin state
  * (which papers are already in the saved library / vault) comes from the
  * admin-only /api/library-state snapshot via lib/admin.js; anonymous
- * visitors see no save state at all — the curated picks live at `/`.
+ * visitors see no save state at all; the curated picks live at `/`.
  */
 
 const SUPABASE_URL = 'YOUR_SUPABASE_URL';
@@ -28,7 +28,7 @@ function paperId(p) {
 }
 
 async function loadDismissedBatches() {
-  // Source of truth for "Done reviewing" — replaces the old per-browser
+  // Source of truth for "Done reviewing". Replaces the old per-browser
   // localStorage['reviewedBatches']. Anon can SELECT this table; only the
   // admin-only /api/dismiss-batch route writes to it.
   try {
@@ -50,7 +50,7 @@ async function loadDismissedBatches() {
 }
 
 // PostgREST caps any single response at 1000 rows. digest_papers passed that
-// mark in 2026, so a plain `select=*` silently truncated the feed — and because
+// mark in 2026, so a plain `select=*` silently truncated the feed, and because
 // the sort is by combined score, the rows that vanished were the low-scoring
 // tail of every week. Two defenses below: exclude dismissed batches in the query
 // itself (so they don't eat into the cap), and page with Range headers.
@@ -59,14 +59,14 @@ const PAGE_SIZE = 1000;
 async function loadPapers(dismissed) {
   let query = SUPABASE_URL +
     '/rest/v1/digest_papers?select=*' +
-    // paper_id breaks score/date ties so page boundaries stay stable —
+    // paper_id breaks score/date ties so page boundaries stay stable:
     // without it, tied rows can repeat or vanish across Range requests.
     '&order=sonnet_combined.desc.nullslast,added_date.desc,paper_id.asc';
 
   const keys = [...dismissed].filter(b => b && b !== 'legacy' && !/["\\]/.test(b));
   if (keys.length) {
     // `batch.not.in.(...)` on its own would also drop NULL-batch rows, since
-    // NULL NOT IN (...) evaluates to NULL — hence the explicit is.null branch.
+    // NULL NOT IN (...) evaluates to NULL, hence the explicit is.null branch.
     const expr = '(batch.is.null,batch.not.in.(' +
       keys.map(k => '"' + k + '"').join(',') + '))';
     query += '&or=' + encodeURIComponent(expr);
@@ -355,7 +355,7 @@ async function dismissBatch(batch, btn) {
       const err = await res.json().catch(() => ({}));
       console.error('Dismiss batch failed:', res.status, err);
       btn.disabled = false;
-      btn.textContent = res.status === 401 ? 'Session expired — reload' : 'Error — try again';
+      btn.textContent = res.status === 401 ? 'Session expired, reload' : 'Error, try again';
       if (res.status === 401) setTimeout(() => location.reload(), 2000);
       else setTimeout(() => { btn.textContent = originalLabel; }, 3000);
       return;
@@ -363,7 +363,7 @@ async function dismissBatch(batch, btn) {
   } catch (e) {
     console.error('Dismiss batch failed:', e);
     btn.disabled = false;
-    btn.textContent = 'Error — try again';
+    btn.textContent = 'Error, try again';
     setTimeout(() => { btn.textContent = originalLabel; }, 3000);
     return;
   }
@@ -371,7 +371,7 @@ async function dismissBatch(batch, btn) {
   dismissedBatches.add(batch);
 
   // Remember which week comes next (older) so the viewport can follow it down
-  // — dismissing from the footer button otherwise drops you somewhere random.
+  // (dismissing from the footer button otherwise drops you somewhere random).
   const orderedBatches = [...new Set(allPapers.map(p => p.batch || 'legacy'))]
     .sort((a, b) => batchSortKey(b).localeCompare(batchSortKey(a)));
   const nextBatch = orderedBatches[orderedBatches.indexOf(batch) + 1];

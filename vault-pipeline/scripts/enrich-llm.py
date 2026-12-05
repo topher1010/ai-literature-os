@@ -16,7 +16,8 @@ Usage:
     python enrich-llm.py --dry-run --all    # Preview without writing
     python enrich-llm.py FILE [FILE ...]    # Specific files
 
-Required env: VAULT_DIR. Optional: LOG_DIR (default /tmp), CLAUDE_BIN
+Required env: VAULT_DIR. Optional: LOG_DIR (default
+${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs), CLAUDE_BIN
 (default: resolved by claude_cli.find_claude()).
 
 The model call runs `claude -p` with zero tools (claude_cli.ZERO_TOOL_ARGS):
@@ -36,7 +37,7 @@ from pathlib import Path
 from claude_cli import find_claude, run_zero_tools
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
-LOG_DIR = Path(os.environ.get("LOG_DIR", "/tmp")).expanduser()
+LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
 LOG_FILE = LOG_DIR / "enrich-llm.log"
 
 LLM_FIELDS = {"title", "authors", "year", "journal", "doi"}
@@ -77,6 +78,7 @@ def log(msg):
     line = f"[{ts}] {msg}"
     print(line)
     try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with open(LOG_FILE, "a") as f:
             f.write(line + "\n")
     except OSError:
@@ -153,22 +155,55 @@ def write_frontmatter(fm, body):
     return "\n".join(lines) + "\n" + body
 
 
+# Control characters, YAML/Unicode line breaks and lone surrogates.
+_BREAKS_RE = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+')
+# Strings simple enough to write bare (the old writer wrote these bare too).
+_PLAIN_SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .;()/_+&'-]*$")
+_YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
+
+
+def _one_line(val):
+    """Collapse control characters and line breaks to single spaces."""
+    return " ".join(_BREAKS_RE.sub(" ", str(val)).split())
+
+
+def _yaml_scalar(val, flow=False):
+    """The one quoting helper: a one-line YAML scalar for any string value.
+
+    Simple values outside flow lists stay bare, as before, so line-based
+    readers of fields such as enrichment_status keep working. Anything else
+    is written JSON-quoted, which is always a valid YAML double-quoted scalar.
+    """
+    s = _one_line(val)
+    if not flow and _PLAIN_SAFE_RE.match(s) and s.lower() not in _YAML_WORDS:
+        return s
+    return json.dumps(s, ensure_ascii=False)
+
+
+def _flow_item(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, ensure_ascii=False, default=str)
+    return _yaml_scalar(v, flow=True)
+
+
 def _append_field(lines, key, val):
     if key == "title":
-        escaped = str(val).replace('"', '\\"')
-        lines.append(f'title: "{escaped}"')
+        lines.append(f"title: {json.dumps(_one_line(val), ensure_ascii=False)}")
     elif key in ("authors", "subtopics"):
         if isinstance(val, list):
-            lines.append(f"{key}: [{', '.join(str(v) for v in val)}]")
+            lines.append(f"{key}: [{', '.join(_flow_item(v) for v in val)}]")
         else:
-            lines.append(f"{key}: {val}")
+            lines.append(f"{key}: {_yaml_scalar(val)}")
     elif key in ("key_findings", "related_papers"):
         if isinstance(val, list) and val:
             lines.append(f"{key}:")
             for item in val:
                 if key == "key_findings":
-                    escaped = str(item).replace('"', '\\"')
-                    lines.append(f'  - "{escaped}"')
+                    lines.append(f"  - {json.dumps(_one_line(item), ensure_ascii=False)}")
                 else:
                     lines.append(f"  - {item}")
         else:
@@ -177,11 +212,42 @@ def _append_field(lines, key, val):
         lines.append(f"{key}: {'true' if val else 'false'}")
     elif isinstance(val, int):
         lines.append(f"{key}: {val}")
-    elif isinstance(val, str) and any(c in val for c in [':', '#', '{', '}']):
-        escaped = val.replace('"', '\\"')
-        lines.append(f'{key}: "{escaped}"')
+    elif isinstance(val, list):
+        lines.append(f"{key}: [{', '.join(_flow_item(v) for v in val)}]")
+    elif isinstance(val, dict):
+        lines.append(f"{key}: {json.dumps(val, ensure_ascii=False, default=str)}")
     else:
-        lines.append(f"{key}: {val}")
+        lines.append(f"{key}: {_yaml_scalar(val)}")
+
+
+_DOI_RE = re.compile(r'^10\.\d{4,9}/\S+$')
+
+
+def clean_llm_value(field, val):
+    """Validate one model-returned field. Returns the cleaned value, or None
+    when it fails validation (the caller then writes nothing for it)."""
+    if field in ("title", "journal"):
+        if not isinstance(val, str):
+            return None
+        s = _one_line(val)
+        return s if 0 < len(s) <= 500 else None
+    if field == "authors":
+        if not isinstance(val, list):
+            return None
+        names = [_one_line(a) for a in val if isinstance(a, str)]
+        names = [n for n in names if 0 < len(n) <= 200][:100]
+        return names or None
+    if field == "year":
+        if isinstance(val, bool):
+            return None
+        s = str(val).strip() if isinstance(val, (int, str)) else ""
+        return int(s) if re.fullmatch(r'\d{4}', s) else None
+    if field == "doi":
+        if not isinstance(val, str):
+            return None
+        s = val.strip()
+        return s if len(s) <= 200 and _DOI_RE.match(s) else None
+    return None
 
 
 def call_sonnet(body_text):
@@ -264,14 +330,18 @@ def enrich_file(filepath, dry_run=False):
     log(f"  Calling Sonnet ({len(body_excerpt)} chars)...")
     data = call_sonnet(body_excerpt)
 
-    if not data:
+    if not data or not isinstance(data, dict):
         log("  LLM returned no usable data")
         return "failed"
 
     changes = []
     for field in LLM_FIELDS:
-        new_val = data.get(field)
-        if not new_val:
+        raw_val = data.get(field)
+        if not raw_val:
+            continue
+        new_val = clean_llm_value(field, raw_val)
+        if new_val is None:
+            log(f"  Rejected invalid {field} from LLM; not written")
             continue
         if field in PRESERVE_IF_NONEMPTY and fm.get(field):
             continue

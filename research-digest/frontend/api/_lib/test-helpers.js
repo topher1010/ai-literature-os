@@ -1,4 +1,4 @@
-// api/_lib/test-helpers.js — route-test scaffolding. Not deployed (see
+// api/_lib/test-helpers.js: route-test scaffolding. Not deployed (see
 // .vercelignore). Stubs Node's https.request so routes run against a scripted
 // PostgREST, and fakes the Vercel req/res objects.
 

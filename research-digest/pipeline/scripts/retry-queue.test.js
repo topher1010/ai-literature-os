@@ -1,4 +1,4 @@
-// Tests for retry-queue.js — durability contract for unscored candidates.
+// Tests for retry-queue.js: the durability contract for unscored candidates.
 'use strict';
 
 const test = require('node:test');

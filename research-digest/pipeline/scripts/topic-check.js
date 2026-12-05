@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * topic-check.js — validate a draft topic before it enters config/topics.json.
+ * topic-check.js: validate a draft topic before it enters config/topics.json.
  * Used by hand when adding a topic (pipeline/README.md, Adding a topic) and by
  * the monthly drift detector (interest-drift.js).
  *
@@ -35,7 +35,7 @@
  *
  *   draft.json: { "id": "slug", "label": "...", "promptLine": "...",
  *                 "searches": [{ "label": "...", "term": "..." }], "calibration": ["..."] }
- *   pending.json: [{ "label": "...", "weeklyRate": 12.5, "pmids": ["..."]? }] — other new
+ *   pending.json: [{ "label": "...", "weeklyRate": 12.5, "pmids": ["..."]? }]: other new
  *                 searches that will start polling at the same time (cumulative capacity).
  */
 
@@ -132,7 +132,7 @@ function weekWindows(weeks, now = new Date()) {
 // Projected per-run candidate count under the expanded configuration.
 // baseline: mean candidates per weekly run (journal sweeps + searches + bioRxiv,
 // after seen-set dedupe). newSearches: [{ label, weeklyRate, pmids?: iterable,
-// weeks?: number }] — every search that is new relative to the running
+// weeks?: number }]: every search that is new relative to the running
 // configuration. New searches are estimated over the real polling window
 // (PUBMED_RELDAYS, 10 days by default), because their first poll has no earlier overlap
 // for the seen-set to absorb. The union of new searches is deduplicated by
@@ -518,7 +518,7 @@ function formatSummary(out) {
       L.push('', `## Sample scores: ${name} (${s.summary.scored} scored, ${s.summary.errors} errors)`, '');
       L.push(`At or above 3.0: ${s.summary.atOrAbove30}; at or above 4.5: ${s.summary.atOrAbove45}; min ${s.summary.min}, median ${s.summary.median}, max ${s.summary.max}.`);
       L.push('Bins: ' + Object.entries(s.summary.bins).map(([k, v]) => `${k} ${v}`).join(', '));
-      for (const t of s.summary.top) L.push(`- ${t.relevance} ${t.title.slice(0, 90)} (${t.pmid}) — ${t.reason}`);
+      for (const t of s.summary.top) L.push(`- ${t.relevance} ${t.title.slice(0, 90)} (${t.pmid}): ${t.reason}`);
     };
     show('random hits', out.scoring.random);
     if (out.sample.anchors.length) show('known papers', out.scoring.anchors);

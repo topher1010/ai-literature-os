@@ -1,5 +1,5 @@
 /**
- * topic-apply-supabase.js — the weekly apply worker for accepted topic
+ * topic-apply-supabase.js: the weekly apply worker for accepted topic
  * suggestions. Invoked as `node topic-apply.js --from-supabase` by
  * bin/research-digest.sh (Step 0, `timeout 180`, before poll-journals) with
  * the topics flock held and DIGEST_RUN_DIR unset (see that script).

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pqa-query.py — Query the vault using PaperQA2.
+pqa-query.py: query the vault using PaperQA2.
 
 Loads the pre-built index from $PQA_INDEX_DIR/docs.pkl and runs a deep
 synthesis query with passage-level citations.
@@ -10,13 +10,13 @@ Use QMD instead for: quick keyword lookup, finding specific papers.
 
 Required env: OPENROUTER_API_KEY.
 Optional env:
-    OPENROUTER_API_KEY_PAPERQA — separate billing key for PaperQA2 calls;
+    OPENROUTER_API_KEY_PAPERQA: separate billing key for PaperQA2 calls;
                                  overrides OPENROUTER_API_KEY when set.
-    PQA_INDEX_DIR              — path to index dir (default: $NAV_DIR/paperqa-index).
-    NAV_DIR                    — used to derive PQA_INDEX_DIR if unset.
-    PQA_LLM                    — answer-synthesis model.
-    PQA_SUMMARY_LLM            — evidence-summary model.
-    PQA_EMBEDDING_MODEL        — embedding model.
+    PQA_INDEX_DIR:             path to index dir (default: $NAV_DIR/paperqa-index).
+    NAV_DIR:                   used to derive PQA_INDEX_DIR if unset.
+    PQA_LLM:                   answer-synthesis model.
+    PQA_SUMMARY_LLM:           evidence-summary model.
+    PQA_EMBEDDING_MODEL:       embedding model.
 
 Usage:
     pqa-query.py "What is the mechanism by which X induces Y?"

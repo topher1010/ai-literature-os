@@ -1,4 +1,4 @@
-// Vercel Serverless Function: /api/feedback — RETIRED 2026-10-12.
+// Vercel Serverless Function: /api/feedback (RETIRED 2026-10-12).
 //
 // The multi-select "Save Papers" flow was replaced by one-click /api/save
 // (see frontend/README.md, "Saving a paper"). This route stays registered so an

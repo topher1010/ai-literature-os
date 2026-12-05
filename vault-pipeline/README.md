@@ -83,7 +83,7 @@ Derived data never goes into paper frontmatter: any frontmatter write changes th
 
 | File | Written by | Contents |
 |---|---|---|
-| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper. Refuses to overwrite when the new file would be under half the old one (a broken vector store looks exactly like that). |
+| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper. Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it (a broken vector store looks exactly like that). |
 | `_topic-*.md`, `_topic-cache.json` | `cluster-vault-graph.py` | Topic clusters (`Papers: N (core: X, related: Y)`; size a cluster by core) and the label cache. |
 | `_index.md` | `generate-index.py` | One-row-per-paper index. |
 | `_manifest.json` | `convert-vault.py` | Converted sources; `skip: true` blocks a source permanently. |

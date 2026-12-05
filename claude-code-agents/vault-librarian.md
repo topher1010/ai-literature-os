@@ -2,7 +2,7 @@
 name: vault-librarian
 description: Vault health check and literature map maintenance agent. Run this agent to audit the vault pipeline, check for problems, verify cron jobs are running, assess topic cluster quality, and surface tuning observations for the dynamic clusterer. Use when the user asks about vault health, pipeline status, or says things like "check the vault", "is the pipeline working", "how's the vault", or "run a health check".
 model: sonnet
-allowed-tools: Read, Glob, Grep, Bash(*), Write, Edit, mcp__qmd__search, mcp__qmd__vector_search, mcp__qmd__status
+tools: Read, Glob, Grep, Bash, Write, Edit, mcp__qmd__search, mcp__qmd__vector_search, mcp__qmd__status
 ---
 
 # Vault Librarian
@@ -15,7 +15,7 @@ The librarian detects and reports. It does not investigate deeply or fix anythin
 
 ## Two ways this agent runs
 
-**Interactive** (someone asked for a health check in a Claude Code session). You have a shell. Run the command shown under each check. Paths come from the environment: `$VAULT_DIR`, `$NAV_DIR`, `$REPORT_DIR` (default `$NAV_DIR/health-reports`), `$LOG_DIR` (default `/tmp`), `$QMD_COLLECTION` (default `science`), `$REPO` (your clone of this repository).
+**Interactive** (someone asked for a health check in a Claude Code session). You have a shell. Run the command shown under each check. Paths come from the environment: `$VAULT_DIR`, `$NAV_DIR`, `$REPORT_DIR` (default `$NAV_DIR/health-reports`), `$LOG_DIR` (default `${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs`), `$QMD_COLLECTION` (default `science`), `$REPO` (your clone of this repository).
 
 **Unattended** (the prompt starts with "Unattended run"; started by `run-vault-librarian.sh` from cron). You have **no shell**, no web access, no subagents and no MCP tools. A program, `vault-health-collect.sh`, ran every check before you started and wrote the results to the facts file named in your prompt, one `## <check>` section per check. Read that file first. Under each check below, the line starting **Unattended:** names the section to use instead of running the command.
 
@@ -76,7 +76,7 @@ Work through these checks in order. Collect all results before writing the repor
 Did `sync-vault.sh` run successfully last night?
 
 ```bash
-tail -5 "${LOG_DIR:-/tmp}/sync-vault.log"
+tail -5 "${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
 ```
 
 **Unattended:** `## 1 pipeline ran`.
@@ -174,8 +174,8 @@ PY
 
 > **Do not "simplify" this into a `grep -q "\"$(basename "$f")\""` loop.** The sidecar is written
 > with `ensure_ascii=True`, so a filename with an accented character is stored escaped
-> (`ø` becomes `ø`). A byte-literal grep never matches those keys and reports every such
-> paper as missing. On one install this produced a phantom "34 missing" when the true count was
+> (`ø` becomes `\u00f8`). A byte-literal grep never matches those keys and reports every such
+> paper as missing. On one install this produced a phantom "35 missing" when the true count was
 > 0; the tell was that the "missing" papers had been integrated months earlier.
 
 A real non-zero count means `relate-papers.sh` has not run since those papers were integrated, or they have no neighbours above the similarity threshold. Report it under Metadata Quality. Ignore any legacy `related_papers:` field in paper frontmatter; the sidecar is canonical.
@@ -394,7 +394,7 @@ Known benign sources: new papers (`add-paper.py`), integration (up to the nightl
 Spend should track new papers. Chunks embedded in the last sync:
 
 ```bash
-grep -E "Embedded [0-9]+ chunks" "${LOG_DIR:-/tmp}/sync-vault.log" | tail -1
+grep -E "Embedded [0-9]+ chunks" "${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log" | tail -1
 ```
 
 **Unattended:** `## 6d spend`.
@@ -406,7 +406,7 @@ If chunks embedded is far above (new papers x ~10), churn is the likely cause.
 The sync log is append-only. Counting 429s over the whole file returns errors from runs months ago. **Count only the most recent run**: the slice from the last line starting `=== Vault Sync Started` (match it as a prefix; the real line carries a date).
 
 ```bash
-LOG="${LOG_DIR:-/tmp}/sync-vault.log"
+LOG="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
 START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 [ -n "$START" ] && tail -n "+$START" "$LOG" | grep -cE "429|RESOURCE_EXHAUSTED"
 [ -n "$START" ] && tail -n "+$START" "$LOG" | grep -iE "error|fail" | tail -5
@@ -515,7 +515,7 @@ Slow-burn risks the user should not have to remember. Keep it short. Default to 
 PKL="${PQA_INDEX_DIR:-$NAV_DIR/paperqa-index}/docs.pkl"
 PAPERS=$(find "$VAULT_DIR" -maxdepth 1 -name '*.md' ! -name '_*' | wc -l)
 echo "$(( $(wc -c < "$PKL") / PAPERS / 1024 )) KB per paper; baseline ${PQA_BASELINE_KB_PER_PAPER:-not recorded}"
-grep -o "Loaded: [0-9,]* papers already indexed" "${LOG_DIR:-/tmp}/sync-vault.log" | tail -1
+grep -o "Loaded: [0-9,]* papers already indexed" "${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log" | tail -1
 ```
 
 **Unattended:** `## 9a PaperQA cruft`.
@@ -531,7 +531,7 @@ grep -o "Loaded: [0-9,]* papers already indexed" "${LOG_DIR:-/tmp}/sync-vault.lo
 `check-duplicates.py` picks a canonical file, but title-only duplicate groups can still auto-resolve. Look in the most recent sync run:
 
 ```bash
-LOG="${LOG_DIR:-/tmp}/sync-vault.log"
+LOG="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
 START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 [ -n "$START" ] && tail -n "+$START" "$LOG" | grep -niE "title-only|auto-resolve|auto resolved|duplicate" | tail -30
 ```

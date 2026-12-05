@@ -41,8 +41,8 @@ success), 1 when any PMID or bioRxiv import failed, so an importer calling this
 script never records a failed import as done.
 
 Required env: VAULT_DIR.
-Optional env: LOG_DIR (default: /tmp), NAV_DIR or ADDED_DATES_FILE (date-added
-sidecar location, see added_dates.py).
+Optional env: LOG_DIR (default: ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs),
+NAV_DIR or ADDED_DATES_FILE (date-added sidecar location, see added_dates.py).
 
 --html needs `pandoc` on PATH and `beautifulsoup4` installed.
 """
@@ -77,7 +77,7 @@ ADDED_VIA = "manual"
 # ── Configuration ──────────────────────────────────────────────────────────────
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
-LOG_DIR = Path(os.environ.get("LOG_DIR", "/tmp")).expanduser()
+LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
 LOG_FILE = LOG_DIR / "add-paper.log"
 NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 EPMC_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
@@ -109,6 +109,7 @@ def log(msg):
     line = f"[{ts}] {msg}"
     print(line)
     try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with open(LOG_FILE, "a") as f:
             f.write(line + "\n")
     except OSError:

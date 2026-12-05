@@ -15,7 +15,7 @@ ENV_FILE="${ENV_FILE:-$HOME/.config/ai-literature-os.env}"
 # the file uses plain VAR=value lines without `export`.
 if [ -f "$ENV_FILE" ]; then set -a; source "$ENV_FILE"; set +a; fi
 
-# PaperQA2 reaches Sonnet and Haiku via OpenRouter — no Anthropic-direct key
+# PaperQA2 reaches Sonnet and Haiku via OpenRouter; no Anthropic-direct key
 # is required. Optional OPENROUTER_API_KEY_PAPERQA overrides OPENROUTER_API_KEY
 # inside pqa-query.py so synthesis can bill against a separate line.
 : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY not set; configure in $ENV_FILE}"

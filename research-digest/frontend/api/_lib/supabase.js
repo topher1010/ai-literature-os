@@ -78,7 +78,7 @@ function eqFilter(field, value) {
 }
 
 // Build a fully URL-encoded `field=ilike.pattern` clause. Top-level (not
-// inside or=()) so the value needs no PostgREST quoting — only URL encoding.
+// inside or=()) so the value needs no PostgREST quoting, only URL encoding.
 // PostgREST turns `*` into `%`; use likeLiteral() on the literal part first.
 function ilikeFilter(field, pattern) {
   return `${field}=ilike.${encodeURIComponent(pattern)}`;

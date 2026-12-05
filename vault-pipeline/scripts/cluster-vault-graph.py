@@ -486,10 +486,22 @@ Return ONLY valid JSON (no markdown fencing, no explanation):
     output = re.sub(r'\s*```$', '', output)
 
     try:
-        return json.loads(output)
+        data = json.loads(output)
     except json.JSONDecodeError:
         print(f"  WARNING: could not parse LLM output: {output[:200]}", file=sys.stderr)
-        return {"name": "Unlabeled Cluster", "description": output[:200]}
+        return {"name": "Unlabeled Cluster", "description": ""}
+
+    # Validate: a JSON object with a string name; both fields collapsed to one
+    # line and length-capped before they reach a topic file.
+    def one_line(v, cap):
+        return " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f  ]+", " ", v).split())[:cap]
+
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str) or not one_line(data["name"], 80):
+        print(f"  WARNING: LLM output is not a valid label: {output[:200]}", file=sys.stderr)
+        return {"name": "Unlabeled Cluster", "description": ""}
+    desc = data.get("description")
+    return {"name": one_line(data["name"], 80),
+            "description": one_line(desc, 500) if isinstance(desc, str) else ""}
 
 
 def label_communities(

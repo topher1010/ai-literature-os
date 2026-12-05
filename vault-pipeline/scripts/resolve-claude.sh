@@ -10,7 +10,8 @@
 #     fi
 #     echo "$PROMPT" | "$CLAUDE_BIN" -p --model sonnet "${CLAUDE_ZERO_TOOL_ARGS[@]}"
 #
-# The Python twin is claude_cli.py; keep the two in step.
+# The Python twin is claude_cli.py, and the digest wrappers in
+# research-digest/pipeline/bin carry a copy of resolve_claude; keep them in step.
 #
 # Why this exists:
 #   - Cron has almost no PATH. A claude CLI installed as an npm global under nvm

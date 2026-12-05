@@ -19,7 +19,8 @@ Usage:
     python convert-vault.py --dry-run
 
 Required env: VAULT_DIR, SOURCE_DIR.
-Optional env: NAV_DIR (default: $VAULT_DIR/../nav), LOG_DIR (default: /tmp),
+Optional env: NAV_DIR (default: $VAULT_DIR/../nav),
+              LOG_DIR (default: ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs),
               DOCLING_BIN (default: docling on PATH).
 """
 
@@ -50,7 +51,7 @@ assert SOURCE_DIR is not None
 VAULT_DIR = _env_path("VAULT_DIR")
 assert VAULT_DIR is not None
 NAV_DIR = _env_path("NAV_DIR", default=VAULT_DIR.parent / "nav")
-LOG_DIR = _env_path("LOG_DIR", default=Path("/tmp"))
+LOG_DIR = _env_path("LOG_DIR", default=Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs")
 DOCLING_BIN = os.environ.get("DOCLING_BIN", "docling")
 
 MANIFEST_FILE = NAV_DIR / "_manifest.json"
@@ -68,6 +69,7 @@ def log(msg):
     line = f"[{timestamp}] {msg}"
     print(line)
     try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with open(LOG_FILE, "a") as f:
             f.write(line + "\n")
     except OSError:

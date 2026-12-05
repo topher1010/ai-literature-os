@@ -114,7 +114,7 @@ async function toggleFlag(btn) {
   btn.disabled = true;
   btn.classList.toggle('flagged', next);
   btn.setAttribute('aria-pressed', next ? 'true' : 'false');
-  btn.title = next ? 'Flagged — click to unflag' : 'Flag for follow-up';
+  btn.title = next ? 'Flagged (click to unflag)' : 'Flag for follow-up';
 
   try {
     const res = await fetch('/api/flag-grant', {
@@ -130,7 +130,7 @@ async function toggleFlag(btn) {
     // Revert UI on error
     btn.classList.toggle('flagged', wasFlagged);
     btn.setAttribute('aria-pressed', wasFlagged ? 'true' : 'false');
-    btn.title = wasFlagged ? 'Flagged — click to unflag' : 'Flag for follow-up';
+    btn.title = wasFlagged ? 'Flagged (click to unflag)' : 'Flag for follow-up';
   } finally {
     btn.disabled = false;
   }
@@ -298,8 +298,8 @@ function renderGrantCard(g) {
     ? `<span class="new-grant-badge">New</span>`
     : '';
 
-  const relevanceClass = `relevance-${g.relevance || 'low'}`;
-  const relevanceBadge = `<span class="relevance-badge ${relevanceClass}">${g.relevance || 'low'}</span>`;
+  const relevanceClass = `relevance-${escapeHTML(g.relevance || 'low')}`;
+  const relevanceBadge = `<span class="relevance-badge ${relevanceClass}">${escapeHTML(g.relevance || 'low')}</span>`;
 
   // AI score row (same pattern as papers)
   const hasAiScore = g.sonnet_relevance != null;
@@ -310,7 +310,7 @@ function renderGrantCard(g) {
 </div>` : '';
 
   const mechBadge = g.mechanism
-    ? `<span class="mechanism-badge ${mechClass}">${g.mechanism}</span>`
+    ? `<span class="mechanism-badge ${mechClass}">${escapeHTML(g.mechanism)}</span>`
     : '';
 
   const tags = (g.tags || []).length > 0
@@ -320,11 +320,11 @@ function renderGrantCard(g) {
   const piInfo = [
     g.pi ? `<strong>${escapeHTML(g.pi)}</strong>` : '',
     g.organization ? escapeHTML(g.organization) : '',
-    (g.org_city && g.org_state) ? `${escapeHTML(g.org_city)}, ${escapeHTML(g.org_state)}` : (g.org_state || ''),
+    (g.org_city && g.org_state) ? `${escapeHTML(g.org_city)}, ${escapeHTML(g.org_state)}` : escapeHTML(g.org_state),
   ].filter(Boolean).join(' · ');
 
   const fundingLine = amount
-    ? `<span class="funding-amount">${amount}</span>${g.fiscal_year ? ` <span class="fy-label">FY${g.fiscal_year}</span>` : ''}`
+    ? `<span class="funding-amount">${amount}</span>${g.fiscal_year ? ` <span class="fy-label">FY${escapeHTML(g.fiscal_year)}</span>` : ''}`
     : '';
 
   const periodLine = (startDate || endDate)
@@ -350,7 +350,7 @@ function renderGrantCard(g) {
     : '';
 
   const isFlagged = flaggedGrantIds.has(g.grant_id);
-  const flagBtn = `<button class="grant-flag admin-only${isFlagged ? ' flagged' : ''}" data-grant-id="${escapeHTML(g.grant_id || '')}" aria-pressed="${isFlagged}" title="${isFlagged ? 'Flagged — click to unflag' : 'Flag for follow-up'}" aria-label="Flag grant for follow-up">★</button>`;
+  const flagBtn = `<button class="grant-flag admin-only${isFlagged ? ' flagged' : ''}" data-grant-id="${escapeHTML(g.grant_id || '')}" aria-pressed="${isFlagged}" title="${isFlagged ? 'Flagged (click to unflag)' : 'Flag for follow-up'}" aria-label="Flag grant for follow-up">★</button>`;
 
   return `
     <article class="paper-card grant-card">

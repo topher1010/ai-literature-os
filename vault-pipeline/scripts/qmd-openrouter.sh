@@ -30,7 +30,7 @@
 # transient systemd scope with a hard MemoryMax, so a runaway becomes a QMD
 # error instead of a frozen machine. Set the ceiling ABOVE QMD's real working
 # set: `vsearch` peaks around 6.3 to 6.4 GB on a vault of ~1,500 papers and
-# ~3,000 brain notes (keyword `search` is ~150 MB), so a 4G cap kills every
+# ~3,000 personal notes (keyword `search` is ~150 MB), so a 4G cap kills every
 # vector search with rc 137. Measure yours with `/usr/bin/time -v`. A hard
 # ceiling only: a soft MemoryHigh throttle makes QMD thrash and hang instead of
 # failing fast. The wrapper probes for a working user bus first and falls back

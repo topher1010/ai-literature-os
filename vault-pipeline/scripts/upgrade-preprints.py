@@ -26,7 +26,7 @@ Usage:
     python upgrade-preprints.py --batch 5       # Limit to N per run
     python upgrade-preprints.py --dry-run --all # Preview without writing
 
-Required env: VAULT_DIR. Optional: LOG_DIR (default /tmp).
+Required env: VAULT_DIR. Optional: LOG_DIR (default ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs).
 """
 
 import argparse
@@ -42,7 +42,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
-LOG_DIR = Path(os.environ.get("LOG_DIR", "/tmp")).expanduser()
+LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
 LOG_FILE = LOG_DIR / "upgrade-preprints.log"
 NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 RATE_LIMIT_DELAY = 0.4
@@ -76,6 +76,7 @@ def log(msg):
     line = f"[{ts}] {msg}"
     print(line)
     try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with open(LOG_FILE, "a") as f:
             f.write(line + "\n")
     except OSError:

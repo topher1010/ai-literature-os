@@ -1,4 +1,4 @@
-/* ── lib/topic-card.js — the interest-drift suggestion card (Living Interests Phase 4) ──
+/* ── lib/topic-card.js: the interest-drift suggestion card (Living Interests Phase 4) ──
  *
  * Pure HTML builder for one topic_suggestions row, used by app.js on /digest
  * (admin only; the data comes from the admin-only /api/topic-suggestions).

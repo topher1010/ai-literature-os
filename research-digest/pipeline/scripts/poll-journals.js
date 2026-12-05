@@ -459,7 +459,7 @@ async function fetchBioRxiv(seen, opts = {}) {
 
   console.log(`  bioRxiv: ${stats.pages} pages, ${stats.records}/${stats.total ?? '?'} records, ${stats.unique} unique DOIs, ` +
     `${stats.alreadySeen} already seen, ${stats.lowFiltered} filtered (low relevance), ${stats.survivors} kept ` +
-    `(${stats.revisions} revisions)${stats.complete ? '' : ' — INCOMPLETE'}`);
+    `(${stats.revisions} revisions)${stats.complete ? '' : ' (INCOMPLETE)'}`);
   if (stats.error) console.error(`  bioRxiv: stopped early, ${stats.error}`);
   if (stats.truncatedAtMaxPages) console.error(`  bioRxiv: stopped at ${BIORXIV_MAX_PAGES} pages`);
   return { papers: newPapers, stats };
@@ -517,7 +517,7 @@ async function main() {
 
   const newPapers = [];
 
-  // ── Journal sweeps (PubMed — all papers from core journals) ────────────────
+  // ── Journal sweeps (PubMed: all papers from core journals) ────────────────
   for (const sweep of sweeps) {
     console.log(`\nJournal sweep: ${sweep.label}...`);
     const pmids = await searchIds(sweep.label, sweep.journal);
@@ -631,7 +631,7 @@ async function main() {
   }
 
   // Stage seen-set additions in run dir. Committed to data/seen-pmids.json
-  // only after Supabase writes succeed — either by score-with-claude.js (when
+  // only after Supabase writes succeed, either by score-with-claude.js (when
   // --score is used and embedding succeeds) or by the fallback path below.
   stageSeen(runDir, seen);
 
@@ -653,7 +653,7 @@ async function main() {
       if (skipped.length) {
         console.error(`WARNING: embedding cut dropped ${skipped.length} candidates (topByEmbedding ${scorePapersModule.CONFIG.topByEmbedding})`);
       }
-      console.log(`Wrote ${embeddedPath} — score-with-claude.js will handle Sonnet scoring.`);
+      console.log(`Wrote ${embeddedPath}; score-with-claude.js will handle Sonnet scoring.`);
       runCtx.appendRunReport(runDir, {
         stage: 'poll-journals',
         result: 'embedded',
@@ -663,7 +663,7 @@ async function main() {
         unscoreable: newPapers.length - topPapers.length - skipped.length,
         ...reportBase,
       });
-      // Don't add to digest yet — score-with-claude.js will do that after scoring,
+      // Don't add to digest yet; score-with-claude.js will do that after scoring,
       // and will also commit the staged seen-set on Supabase success.
       papersToAdd = null;
     } catch (e) {

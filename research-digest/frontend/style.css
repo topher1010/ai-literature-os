@@ -401,7 +401,7 @@ body.admin-mode .batch-dismiss {
   color: var(--on-surface);
 }
 
-/* Footer twin of the batch header — carries the same "Done reviewing" button
+/* Footer twin of the batch header. Carries the same "Done reviewing" button
    so a week can be closed out from the bottom. Admin-only, like the button. */
 .batch-footer {
   align-items: center;
@@ -858,7 +858,7 @@ body.admin-mode .batch-dismiss {
   display: flex !important;
 }
 
-/* Grant flag (star) — admin-only, top-right of card-provenance row */
+/* Grant flag (star): admin-only, top-right of card-provenance row */
 .grant-flag {
   margin-left: auto;
   background: transparent;

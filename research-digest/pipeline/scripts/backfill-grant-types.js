@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * backfill-grant-types.js — one-time correction of digest_grants.is_new.
+ * backfill-grant-types.js: one-time correction of digest_grants.is_new.
  *
  * Older versions of the pipeline took is_new from RePORTER's own is_new flag,
  * which is true for any award notice in the fiscal year, so year-N

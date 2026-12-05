@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * digest-stats.js — read-only statistics for the research digest.
+ * digest-stats.js: read-only statistics for the research digest.
  *
  * Joins saved library rows (papers) to digest rows (digest_papers) and reports
  * save rate by Sonnet relevance bin and by search source, a display-threshold

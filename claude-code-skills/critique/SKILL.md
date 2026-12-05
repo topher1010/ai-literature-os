@@ -106,7 +106,7 @@ You have a soft budget of ~10–15 tool calls beyond the mechanical PMID verific
 | exceeds_cited_evidence | If the paper is in the vault and full-text, `mcp__qmd__get` it and check whether the magnitude or scope the doc states is actually in the paper. If abstract-only, try `pubmed-helper.py pmc-fetch <PMID>` for open-access full text. |
 | coverage_gap | `mcp__qmd__search` for the section's topic in the configured collection. If <3 hits with score ≥ 0.5, flag the section as thin coverage. |
 | abstract_vs_fulltext | `pubmed-helper.py pmc-fetch <PMID>` to grab full text if open-access. Otherwise flag with `dismissable_if` noting the primary may have full-text access outside the vault. |
-| confidence_without_convergence | `pubmed-helper.py search "<claim>"` for 2–3 corroborating papers. If found, downgrade the concern. If not found, the confident phrasing is unsupported — keep the concern. |
+| confidence_without_convergence | `pubmed-helper.py search "<claim>"` for 2–3 corroborating papers. If found, downgrade the concern. If not found, the confident phrasing is unsupported; keep the concern. |
 
 **Budget discipline:**
 
@@ -230,4 +230,4 @@ concerns:
 
 Return the critique block to the parent session. No follow-up questions, no offers to revise. The primary will iterate. Your job is done.
 
-**Do NOT recommend `/consensus-check`** in your output, even when concerns look like good candidates for it. `/consensus-check` is explicit-invocation-only — the user must invoke it by name, not on a critique's suggestion. The primary agent will decide whether external corroboration is warranted; your job is to surface concerns honestly and stop. Mapping (for reference, not for action): `single_paper_synthesis`, `single_source_contrarian`, and `confidence_without_convergence` are the failure modes where the primary *might* find Consensus useful. The other five (`wrong_pmid`, `cross_domain_leap`, `exceeds_cited_evidence`, `coverage_gap`, `abstract_vs_fulltext`) are resolved internally — Consensus doesn't help there.
+**Do NOT recommend `/consensus-check`** in your output, even when concerns look like good candidates for it. `/consensus-check` is explicit-invocation-only: the user must invoke it by name, not on a critique's suggestion. The primary agent will decide whether external corroboration is warranted; your job is to surface concerns honestly and stop. Mapping (for reference, not for action): `single_paper_synthesis`, `single_source_contrarian`, and `confidence_without_convergence` are the failure modes where the primary *might* find Consensus useful. The other five (`wrong_pmid`, `cross_domain_leap`, `exceeds_cited_evidence`, `coverage_gap`, `abstract_vs_fulltext`) are resolved internally, where Consensus doesn't help.

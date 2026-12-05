@@ -1,10 +1,10 @@
-// api/_lib/library.js — identifier and state helpers shared by the save and
+// api/_lib/library.js: identifier and state helpers shared by the save and
 // library-state routes. Pure functions; no I/O.
 //
 // Identifier conventions (see frontend/README.md, "Saving a paper"):
-//   digest_papers.paper_id  — pipeline slug: DOI with `/`→`_` and `.`→`-`,
+//   digest_papers.paper_id:  pipeline slug, DOI with `/`→`_` and `.`→`-`,
 //                             else `pmid_<pmid>`.
-//   papers.paper_id         — raw PMID if present, else raw DOI.
+//   papers.paper_id:         raw PMID if present, else raw DOI.
 
 'use strict';
 

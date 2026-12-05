@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * score-papers.js — Embedding + ranking; prompt and selection helpers.
+ * score-papers.js: embedding + ranking; prompt and selection helpers.
  *
  * Handles the embedding + vector-similarity ranking step. LLM scoring and
  * summary generation are done by score-with-claude.js, which spawns Claude

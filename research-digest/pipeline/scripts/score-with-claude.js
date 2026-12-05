@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * score-with-claude.js — LLM orchestration bridge
+ * score-with-claude.js: LLM orchestration bridge
  *
  * Scores and summarizes the candidates that poll-journals.js / poll-grants.js
  * embedded into the run dir, using `claude -p`, then upserts to Supabase.
@@ -133,6 +133,7 @@ const llmStats = { calls: 0, models: new Set(), costUsd: 0 };
 function callClaude(prompt, timeoutMs = 120000) {
   // Zero tools: --tools "" removes the built-in tools and the two MCP flags
   // remove MCP tools. The call can only read the prompt and answer.
+  // claude-p-lint: pattern-z
   const raw = execFileSync(
     CLAUDE_BIN,
     ['-p', '--model', MODEL, '--effort', EFFORT, '--output-format', 'json', ...CLAUDE_P_ZERO_TOOL_FLAGS],
@@ -367,7 +368,7 @@ async function scorePapers() {
   console.log(
     `\nWrote ${finalPapers.length} papers to Supabase` +
     (committed ? ' (seen-set committed)' : '') +
-    (partial ? ` [partial — ${retry.active} retained for retry, ${retry.parked} parked]` : '')
+    (partial ? ` [partial: ${retry.active} retained for retry, ${retry.parked} parked]` : '')
   );
   runCtx.appendRunReport(runDir, {
     stage: 'score-with-claude',
@@ -502,7 +503,7 @@ async function scoreGrants() {
   }
 
   if (!supabase.isConfigured()) {
-    console.error('\n  [Supabase] Not configured — cannot write grants. Set SUPABASE_URL and SUPABASE_SERVICE_KEY.');
+    console.error('\n  [Supabase] Not configured; cannot write grants. Set SUPABASE_URL and SUPABASE_SERVICE_KEY.');
     runCtx.appendRunReport(runDir, { stage: 'score-with-claude', kind: 'grants', result: 'supabase-unconfigured', retryQueue: rq.counts(queue, 'grants') });
     process.exit(1);
   }
@@ -521,7 +522,7 @@ async function scoreGrants() {
   console.log(
     `\nWrote ${selected.length} grants to Supabase` +
     (committed ? ' (seen-set committed)' : '') +
-    (partial ? ` [partial — ${retry.active} retained for retry, ${retry.parked} parked]` : '')
+    (partial ? ` [partial: ${retry.active} retained for retry, ${retry.parked} parked]` : '')
   );
   runCtx.appendRunReport(runDir, {
     stage: 'score-with-claude',

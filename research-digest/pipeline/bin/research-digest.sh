@@ -16,7 +16,8 @@
 #
 # Environment: sourced from DIGEST_ENV_FILE (default ~/.config/ai-literature-os.env).
 # Needs SUPABASE_URL, SUPABASE_SERVICE_KEY, OPENROUTER_API_KEY. CLAUDE_BIN is
-# optional (default: `claude` on PATH); cron has a minimal PATH, so set it.
+# optional: without it the wrapper looks on PATH, in the newest nvm install
+# and in ~/.local/bin, and stops with a FATAL line if claude is not found.
 #
 # Example crontab line (Sunday 04:00, local time):
 #   0 4 * * 0 /path/to/research-digest/pipeline/bin/research-digest.sh >> "$HOME/.local/state/research-digest/research-digest.log" 2>&1
@@ -42,7 +43,27 @@ if [ -z "$NODE" ]; then
     echo "FATAL: node not found; set NODE_BIN or PATH in the crontab" >&2
     exit 1
 fi
-export CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || echo claude)}"
+# Scheduled jobs never start a Claude Code self-update; the binary can vanish
+# while one runs. Find claude the way vault-pipeline/scripts/resolve-claude.sh
+# does (keep the two in step): $CLAUDE_BIN, PATH, the newest nvm install, then
+# ~/.local/bin. Cron has a minimal PATH.
+export DISABLE_AUTOUPDATER=1
+resolve_claude() {
+    local c d
+    if [ -n "${CLAUDE_BIN:-}" ] && [ -x "$CLAUDE_BIN" ]; then printf '%s\n' "$CLAUDE_BIN"; return 0; fi
+    c="$(command -v claude 2>/dev/null || true)"
+    if [ -n "$c" ] && [ -x "$c" ]; then printf '%s\n' "$c"; return 0; fi
+    for d in $(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V -r || true); do
+        if [ -x "$d/claude" ]; then printf '%s\n' "$d/claude"; return 0; fi
+    done
+    if [ -x "$HOME/.local/bin/claude" ]; then printf '%s\n' "$HOME/.local/bin/claude"; return 0; fi
+    return 1
+}
+if ! CLAUDE_BIN="$(resolve_claude)"; then
+    echo "FATAL: claude binary not found; set CLAUDE_BIN or PATH in the crontab" >&2
+    exit 1
+fi
+export CLAUDE_BIN
 
 # Run-scoped artifact directory. All node scripts honor DIGEST_RUN_DIR.
 RUN_DIR="$PIPELINE_DIR/runs/$(date +%Y%m%dT%H%M%S)"

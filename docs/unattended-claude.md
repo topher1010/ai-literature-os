@@ -101,7 +101,7 @@ What works:
 3. **Re-resolve and retry once** when a call fails and the resolved path is no longer executable (in Python, on `FileNotFoundError`). Wait a few seconds first. A second miss raises, so the job never writes partial output on the strength of a missing binary.
 4. If you keep a long-running interactive session on the same machine, start it with `DISABLE_AUTOUPDATER=1` too, or restart it after updates.
 
-This repository's `vault-pipeline/scripts/resolve-claude.sh` (shell) and `claude_cli.py` (Python) implement 1 to 3 for the nightly pipeline; the librarian wrapper carries its own copy.
+This repository's `vault-pipeline/scripts/resolve-claude.sh` (shell) and `claude_cli.py` (Python) implement 1 to 3 for the nightly pipeline; the librarian wrapper carries its own copy. The digest wrappers in `research-digest/pipeline/bin/` implement 1 and 2.
 
 ## Logging and knowing that it worked
 

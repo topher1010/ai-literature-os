@@ -1,4 +1,4 @@
-/* ── Curated picks — library.js (home page, /) ──
+/* ── Curated picks: library.js (home page, /) ──
  *
  * Public view of the saved library (public_papers view, anon key), newest
  * first, grouped by the month a paper was saved. Default window: the last
@@ -198,7 +198,7 @@ function renderAll() {
     if (pendingOnly) {
       msg = libraryStateFailed
         ? 'Library state is unavailable, so pending papers cannot be shown.'
-        : 'Nothing pending — every saved paper is in the vault.';
+        : 'Nothing pending: every saved paper is in the vault.';
     } else if (olderExhausted) {
       msg = 'No papers saved yet. Pick papers from the <a href="/digest">weekly digest</a>.';
     } else {
@@ -292,7 +292,7 @@ function renderCard(p) {
     panels.push('<p class="abstract-text hidden">' + esc(p.abstract) + '</p>');
   }
   // full_text_summary is HTML built by the pipeline from a fixed tag allowlist.
-  // sanitize() strips anything outside that allowlist and drops all attributes —
+  // sanitize() strips anything outside that allowlist and drops all attributes,
   // defense-in-depth so a pipeline regression can't inject script tags here.
   if (p.full_text_summary) {
     toggles.push(toggleBtn('full', 'Full-text summary'));
@@ -332,7 +332,7 @@ async function showOlder() {
     olderLoading = false;
     const btn = document.getElementById('show-older');
     btn.disabled = false;
-    btn.textContent = 'Error — try again';
+    btn.textContent = 'Error, try again';
     return;
   }
   olderLoading = false;

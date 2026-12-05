@@ -89,7 +89,7 @@ test('handles realistic full_text_summary shape', () => {
     '<h4>Methods</h4>',
     '<p>Adults over 70 trained three times a week for 12 weeks.</p>',
   ].join('\n');
-  // Should be unchanged — every tag is on the allowlist, no attributes.
+  // Should be unchanged: every tag is on the allowlist, no attributes.
   assert.equal(sanitize(realistic), realistic);
 });
 

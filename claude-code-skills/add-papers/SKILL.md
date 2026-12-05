@@ -72,7 +72,7 @@ add-paper.py --biorxiv 10.1101/2026.01.15.123456
 `add-paper.py` accepts a published-journal DOI as a positional argument and resolves it to a PMID via NCBI esearch before fetching:
 
 ```bash
-# Both work — the second is resolved to a PMID first
+# Both work; the second is resolved to a PMID first
 add-paper.py 23903748
 add-paper.py 10.1038/nature12373
 ```
@@ -84,7 +84,7 @@ pubmed-helper.py by-doi 10.1038/nature12373
 # {"doi": "10.1038/nature12373", "pmid": "23903748"}
 ```
 
-Then pass the PMID to `add-paper.py`. This makes the audit trail clearer in the script log. If `by-doi` returns `null`, the DOI is likely a preprint — try `--biorxiv` instead. **Never pass a DOI that points to a preprint as a positional arg** — use `--biorxiv` for those.
+Then pass the PMID to `add-paper.py`. This makes the audit trail clearer in the script log. If `by-doi` returns `null`, the DOI is likely a preprint, so try `--biorxiv` instead. **Never pass a DOI that points to a preprint as a positional arg.** Use `--biorxiv` for those.
 
 A PMID the user supplies is a hypothesis, especially when they say "I think it's...". If the user also names the paper, `pubmed-helper.py fetch <PMID>` and compare first author, year and title before ingesting. A wrong PMID stamps another paper's metadata onto the record.
 

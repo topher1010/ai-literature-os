@@ -1,5 +1,5 @@
 /**
- * text-utils.js — small pure helpers shared by the poll scripts.
+ * text-utils.js: small pure helpers shared by the poll scripts.
  *
  * decodeEntities: PubMed efetch XML carries numeric character references
  * (`Salm&#xf3;n`) and named entities (`&amp;`). The site escapes everything it

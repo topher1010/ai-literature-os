@@ -105,7 +105,7 @@ A bare `source` is not enough: it sets the variables without exporting them, and
 
 ## Step 5: Tiny demo path (verify the install)
 
-Add 3 well-cited open-access PMIDs to a test vault. This exercises the full intake → enrichment → embedding → search loop end-to-end at low cost — the right way to validate the install before pointing it at your real corpus.
+Add 3 well-cited open-access PMIDs to a test vault. This exercises the full intake → enrichment → embedding → search loop end-to-end at low cost. It is the right way to validate the install before pointing it at your real corpus.
 
 ```bash
 set -a; source ~/.config/ai-literature-os.env; set +a   # if not already loaded

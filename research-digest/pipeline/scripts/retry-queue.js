@@ -1,5 +1,5 @@
 /**
- * retry-queue.js — durable retry state for candidates that were discovered but
+ * retry-queue.js: durable retry state for candidates that were discovered but
  * not scored and written (added 2026-10-13).
  *
  * Why: discovery uses a 10-day PubMed window. A candidate lost to a failed or
