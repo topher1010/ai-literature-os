@@ -1,5 +1,13 @@
 # ai-literature-os
 
+**How I built a Science Vault: a personal library of papers that an AI can read, search, and think with.**
+
+There are three things happening in this repo:
+
+1. **The Science Vault.** A library of papers, stored as plain markdown, in a form an LLM can use.
+2. **The intake pipeline.** How papers get into the vault with their full text. New papers are discovered by a weekly research digest, added by PMID or DOI with the `/add-papers` skill, or converted from PDFs with Docling.
+3. **Grounded thinking.** LLM agents that help you search, synthesize, and brainstorm from your own vault, data, and ideas, instead of from their training data.
+
 ## An intro note from Chris
 
 This project represents an ongoing effort to take advantage of a core strength of LLMs; to read, summarize, and interact with a large amount of text.  In addition, more recent models and harnesses (Claude Code & OpenClaw for me) have opened the door for automated, agentic, multi-step tooling. In thinking about how I can best take advantage of these capabilities, engaging with the scientific literature was an obvious choice.
@@ -13,98 +21,118 @@ contact@tophertech.org
 
 ## Overview
 
-This system is a coordination layer that uses modern AI tools — [QMD](https://github.com/tobi/qmd), [PaperQA2](https://github.com/Future-House/paper-qa), [Docling](https://github.com/DS4SD/docling), [OpenRouter](https://openrouter.ai/), and an LLM-driven coding agent — to interact with the scientific literature. It digests new papers, curates a personal evidence vault, and supports deep synthesis with passage-level citations. None of the individual pieces are novel; the value is in how they're wired together as a single working system.
+The repo wires existing tools into one system: [QMD](https://github.com/tobi/qmd) for keyword and vector search, [PaperQA2](https://github.com/Future-House/paper-qa) for synthesis with passage-level citations, [Docling](https://github.com/DS4SD/docling) for PDF conversion, [OpenRouter](https://openrouter.ai/) for embeddings, and [Claude Code](https://docs.claude.com/en/docs/claude-code) as the agent that runs the skills and the scheduled jobs. None of the pieces is new. The repo shows how they fit together, and what it took to keep them running unattended.
 
-The initial component is the **Research Digest**, viewable at [research-digest.tophertech.org](https://research-digest.tophertech.org/). This is the live deployment of Chris's personal manuscript discovery system (Vercel + Supabase, weekly cron) running against a curated research profile embedding. Source for the deployed pipeline is in [`research-digest/`](https://github.com/topher1010/ai-literature-os/blob/main/research-digest).
+It is a reference implementation, shared so you can read it, fork it and adapt it. It is not a maintained product. The system finds and synthesizes evidence; the writing is yours.
 
-This is a **reference implementation, not a maintained product** — shared so others can fork and adapt it. **Writing is yours**: the system surfaces and synthesizes evidence; it does not draft prose for you.
+<img src="docs/img/overview.svg" alt="Overview diagram. Papers enter the Science Vault three ways: the weekly research digest (PubMed, bioRxiv and NIH RePORTER, scored against your research interests), the /add-papers skill (by PMID or DOI), and PDFs converted with Docling. The vault holds one markdown file per paper plus a separate navigation layer, indexed by QMD for search and PaperQA2 for synthesis. Agents and skills search, synthesize and brainstorm from the vault with the scientist." width="100%">
 
-This was built on [Claude Code](https://docs.claude.com/en/docs/claude-code), and the `claude-code-skills/` and `claude-code-agents/` folders show the skill and agent definitions actually in use. The underlying architecture (vault + navigation layer + QMD + PaperQA2 + cron) is agent-agnostic — Codex, Cursor, or a custom agent could play the same role.
+### 1. The Science Vault
+
+- One markdown file per paper in `$VAULT_DIR`, with YAML frontmatter (title, authors, PMID, DOI, tags, key findings, publication status, full-text source) and the paper's text as the body. They are plain files on the machine that runs the pipeline, so any tool that reads text can use them.
+- Derived data lives in a separate `$NAV_DIR` that the search index never sees: a one-row-per-paper index, topic clusters from Leiden community detection, a nearest-neighbor sidecar and a date-added sidecar. Derived data written into paper files would change their hashes and trigger paid re-embedding.
+- Full text only moves up a ladder: abstract only, then PDF text, then publisher HTML, then JATS XML from PubMed Central, Europe PMC or bioRxiv. Nightly jobs look for a better source; nothing replaces a better body with a worse one.
+- QMD indexes the vault for keyword search (about 30 ms) and vector search (about 2 s). PaperQA2 keeps its own index for synthesis.
+
+### 2. The intake pipeline
+
+Papers come in three ways:
+
+- **The weekly research digest** ([`research-digest/`](research-digest/)) is for discovery. It polls PubMed, bioRxiv and NIH RePORTER, scores every candidate with Claude against your research interests, and shows the week on a small web site (Supabase and Vercel). Your interests are a data file, `topics.json`. A monthly check, "Living Interests", compares what you add to the vault with those topics and proposes new ones on the page. Saving a paper on the page marks it for the vault. The live deployment is at [research-digest.tophertech.org](https://research-digest.tophertech.org/).
+- **`/add-papers`** (`add-paper.py`) takes PMIDs, DOIs, PubMed or doi.org URLs, bioRxiv and medRxiv DOIs, an open publisher page (`--html`), or a page saved from your browser (`extract-mhtml.py`).
+- **PDFs** dropped into `$SOURCE_DIR` are converted with Docling, matched to PubMed and deduplicated.
+
+Every night `sync-vault.sh` enriches metadata, upgrades full text, extracts tags and key findings, re-embeds what changed, and rebuilds the clusters and indexes. The LLM steps run `claude -p` with zero tools: paper text is untrusted input, and the model only returns JSON that a script checks and writes.
+
+### 3. Grounded thinking
+
+Claude Code skills and an agent that work from your vault instead of from training data:
+
+- `/science-search` finds papers in the vault and on PubMed in seconds.
+- `/deep-synthesis` answers mechanism and evidence questions with PaperQA2, citing passages (30 to 60 s).
+- `/critique` stress-tests a draft: it checks every PMID against PubMed and flags eight failure modes.
+- `/consensus-check` (optional, needs a Consensus.app account) checks one claim against a large outside index of papers.
+- `/add-papers` and `/new-topic` cover the intake side.
+- The vault librarian audits pipeline health twice a week.
+- A scientific identity template tells the agent who it is working with.
+
+Agents read the cheapest source that answers the question: topic-cluster key findings first, then a paper's frontmatter and abstract, then PaperQA2, and a subagent for a full paper. The operations are agent-agnostic; Codex, Cursor or a custom agent could run them against the same vault.
 
 ## What's in the box
 
-A richer Mermaid diagram with data-flow direction and store boundaries lives at the top of [`ARCHITECTURE.md`](ARCHITECTURE.md).
-
-```
-              ┌─────────────────────────────┐
-              │   research-digest pipeline  │  weekly: PubMed + bioRxiv + NIH
-              │   (PubMed → score → store)  │  scoring against your profile
-              └──────────────┬──────────────┘
-                             │ (selected papers promoted to vault)
-                             ▼
-   ┌───────────┐    ┌────────────────────────────────────┐
-   │  source   │───▶│         vault-pipeline             │
-   │  PDFs +   │    │ Docling → enrich (PubMed/PMC) →    │
-   │  PMIDs    │    │ LLM-tag → embed (OpenRouter) →     │
-   └───────────┘    │ Leiden cluster + neighbor sidecar  │
-                    └──────────────┬─────────────────────┘
-                                   │
-              ┌────────────────────┼────────────────────┐
-              ▼                    ▼                    ▼
-       ┌──────────────┐   ┌──────────────┐   ┌─────────────────┐
-       │ QMD search   │   │  PaperQA2    │   │   agent layer   │
-       │ (BM25 + vec) │   │  synthesis   │   │ (CC skills shown)│
-       └──────────────┘   └──────────────┘   └─────────────────┘
-                                                     │
-                                                     ▼
-                                       (you, doing science)
-```
+A detailed diagram and the pipeline's hard rules are in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 | Component | What it does | Public maturity |
 |---|---|---|
-| **`vault-pipeline/`** | Convert, enrich, tag, embed, and index a personal markdown vault. Includes the QMD patches that route embeddings through OpenRouter and fix a vec0 crash. | Most reusable. Adapt by swapping research keywords and source paths. |
-| **`research-digest/`** | Weekly PubMed + bioRxiv + NIH Reporter polling, Claude scoring against your researcher profile, database storage, web frontend for triage. Run-scoped artifacts; fail-closed scoring; tests. | Usable reference implementation. Live deploy uses Vercel + Supabase; the pipeline is decoupled — any host and database will work. |
-| **`claude-code-skills/`** | The Claude Code skills in use (`/science-search`, `/deep-synthesis`, `/add-papers`, `/critique`, and the optional `/consensus-check`). Forked context keeps large search results and verification chatter out of the main session. | Drop-in if you use Claude Code; `/consensus-check` requires a Consensus.app account. Otherwise a worked example of how an agent might use the vault. |
-| **`claude-code-agents/`** | The vault-librarian agent (Tue/Fri 4 AM): audits pipeline health, hash-churn, cluster quality, digest-run reports. | Template for a cron-scheduled health agent in any system. |
-| **`templates/`** | `scientific-identity-template.md` — copy, fill in, and load at the start of any science session so your agent knows who it's working with. | Useful with any agent runtime. |
-| **`cron/`** | Example crontab covering all schedules. | Copy what you want. |
+| **[`vault-pipeline/`](vault-pipeline/)** | Intake, enrichment, the full-text ladder, LLM tagging, embedding, clustering and the `$NAV_DIR` sidecars. Includes the QMD patches that route embeddings through OpenRouter and protect the vector store. | Most reusable. Adapt by changing paths and env vars. |
+| **[`research-digest/`](research-digest/)** | Weekly PubMed, bioRxiv and NIH RePORTER polling, Claude scoring against `topics.json`, Living Interests, weekly QC, a retry queue, and a web front end (curated picks, weekly digest, grants). Tests run without network or keys. | Usable reference implementation. The live deployment uses Vercel and Supabase. |
+| **[`claude-code-skills/`](claude-code-skills/)** | Six skills: `/science-search`, `/deep-synthesis`, `/add-papers`, `/critique`, `/new-topic` and the optional `/consensus-check`. PubMed access goes through `pubmed-helper.py`, not an MCP server. | Drop-in if you use Claude Code; `/consensus-check` needs a Consensus.app account. Otherwise a worked example. |
+| **[`claude-code-agents/`](claude-code-agents/)** | The vault librarian in two modes: interactive (with a shell) and unattended (no shell, reading a facts file written by `vault-health-collect.sh`), run by a cron wrapper that writes a status file. | Template for a scheduled health agent in any system. |
+| **[`templates/`](templates/)** | `scientific-identity-template.md`: fill it in and load it at the start of a science session. | Works with any agent. |
+| **[`cron/`](cron/)** | Example crontab for every schedule. | Copy what you want. |
+| **[`docs/`](docs/)** | [Setup](docs/setup.md), [customization](docs/customization.md), [running `claude -p` unattended](docs/unattended-claude.md) (with an example lint, [`docs/examples/claude-p-lint.sh`](docs/examples/claude-p-lint.sh)), [lessons learned](docs/lessons-learned.md), [responsible use](docs/responsible-use.md), and [what's not included](docs/whats-not-included.md). | Read before you run anything. |
+
+## Lessons learned
+
+[`docs/lessons-learned.md`](docs/lessons-learned.md) is the personal part of the repo. From April to December 2026 Chris kept a log of everything that broke while this system ran unattended; the page is what that log taught, from failures that make no noise to fixes that were not fixes.
 
 ## What's NOT in the box
 
-This is tooling, not content or judgment. The repo deliberately omits:
+This is tooling, not content or judgment. The repo leaves out:
 
 - Vault content (papers, PDFs, summaries)
-- The PaperQA2 index artifact (~hundreds of MB; build your own)
-- A research profile embedding (build from your own seed papers)
-- A scientific identity (lab, grants, collaborators — yours)
+- The PaperQA2 index (hundreds of MB; build your own)
+- A research profile embedding and a `topics.json` (build them from your own papers and interests)
+- The importer that moves papers saved on the digest page into the vault
+- A scientific identity (your lab, grants and collaborators)
 - API keys, project IDs, deployments
-- The most important part: scientific interpretation, taste, hypothesis generation, grant strategy, and final claims. Those stay with the scientist.
+- Scientific interpretation, taste, hypothesis generation, grant strategy and final claims. Those stay with the scientist.
 
-See [`docs/whats-not-included.md`](docs/whats-not-included.md) for the full list and rationale.
+See [`docs/whats-not-included.md`](docs/whats-not-included.md) for the full list and the reasons.
 
 ## Quickstart
 
-This is **not** a one-command install. The pipeline depends on Claude Code, [Bun](https://bun.sh), Python ≥3.11, an OpenRouter account, and (for the digest) a database + frontend host.
+There is no one-command install. You need Claude Code, [Bun](https://bun.sh), Python 3.11 or later, an OpenRouter account, and `pandoc`, `pdftotext` and `curl`. The digest also needs Node, a Supabase project and a Vercel deploy.
 
-1. **Read [`ARCHITECTURE.md`](ARCHITECTURE.md)** end-to-end. The system has hard invariants (Pipeline Contract) — violating them costs real money in re-embedding.
-2. **Read [`docs/responsible-use.md`](docs/responsible-use.md).** NIH and most journals have explicit policies about AI use in grants and manuscripts. The repo follows them; your usage should too.
-3. **Follow [`docs/setup.md`](docs/setup.md)** to install QMD at the pinned commit, apply the patches, install Docling + PaperQA2 in a venv, copy `.env.example` to `~/.config/ai-literature-os.env`, and run a first sync against a tiny test vault (3 PMIDs is enough).
-4. **Customize** per [`docs/customization.md`](docs/customization.md) — research topics, journal list, NIH institute filter, scientific identity template.
-5. **Wire up the cron** from [`cron/example-crontab`](cron/example-crontab).
+1. **Read [`ARCHITECTURE.md`](ARCHITECTURE.md).** The Pipeline Contract lists hard rules; breaking them costs money in re-embedding.
+2. **Read [`docs/responsible-use.md`](docs/responsible-use.md).** NIH and most journals have policies on AI use in grants and manuscripts.
+3. **Follow [`docs/setup.md`](docs/setup.md)**: install QMD at the pinned commit and apply the patches, install Docling and PaperQA2 in a venv, copy `.env.example` to `~/.config/ai-literature-os.env`, and run a first sync against a test vault of three PMIDs.
+4. **Customize** per [`docs/customization.md`](docs/customization.md): digest topics, journal sweeps, NIH filters, seed papers, scientific identity.
+5. **Schedule the jobs** from [`cron/example-crontab`](cron/example-crontab), after reading [`docs/unattended-claude.md`](docs/unattended-claude.md).
 
-The first useful output is a small enriched vault you can search with `/science-search` and synthesize with `/deep-synthesis`. The research digest takes longer because it needs a database and frontend host.
+The first useful result is a small vault you can search with `/science-search` and question with `/deep-synthesis`. The digest takes longer because it needs a database and a web host.
 
-## Upstream contributions
+## QMD patches
 
-Three local patches against [QMD](https://github.com/tobi/qmd), each against a real failure mode rather than a feature request. They live in [`vault-pipeline/qmd-patches/`](vault-pipeline/qmd-patches/) and are applied to a pinned upstream commit:
+Two patched files for [QMD](https://github.com/tobi/qmd), each fixing a real failure rather than adding a feature. They live in [`vault-pipeline/qmd-patches/`](vault-pipeline/qmd-patches/) and apply to a pinned upstream commit:
 
-- **OpenRouter transport with fail-loud semantics** — routes embeddings through the OpenAI-compat API and aborts on outage instead of silently falling back to a local model that produces incompatible vectors.
-- **vec0 UNIQUE-constraint handling** — fixes an over-broad catch that hid dimension-mismatch and marshaling errors. Tracked upstream as [tobi/qmd#558](https://github.com/tobi/qmd/issues/558).
-- **vec0 refuse-DROP-on-dim-mismatch** — blocks a silent-wipe pattern. Requires explicit `QMD_ALLOW_VEC_RECREATE=1` for legitimate model migrations.
+- **OpenRouter transport that fails loudly** (`llm.ts`): embeddings go through the OpenAI-compatible API, and an outage stops the run instead of falling back to a local model whose vectors do not match.
+- **Narrow vec0 UNIQUE handling** (`store.ts`): an over-broad catch hid dimension-mismatch and marshaling errors. Tracked upstream as [tobi/qmd#558](https://github.com/tobi/qmd/issues/558).
+- **Refuse to drop the vector table on a dimension mismatch** (`store.ts`): a model migration needs an explicit `QMD_ALLOW_VEC_RECREATE=1`.
+- **Document upsert** (`store.ts`): a file deleted and re-created at the same path no longer aborts `qmd update` on a UNIQUE constraint.
 
-After any `bun update -g qmd`, re-apply both patches — the install will otherwise revert to vanilla QMD's silent-fallback behavior, which is worse than failing.
+After any `bun update -g qmd` or QMD source pull, re-apply both files. Without them QMD falls back to its silent behaviour, which is worse than failing.
 
 ## Adapting it to your research area
 
-Most adaptation happens in gitignored files so a fork won't accidentally publish your customizations. Things you'll need to change:
+Most adaptation happens in gitignored files, so a fork does not publish your choices by accident:
 
-- **Researcher profile** — one-sentence description of your role and focus, set in `.env` as `RESEARCHER_PROFILE`.
-- **Digest configs** — copy `research-digest/pipeline/config/*.example.json` to `*.json` and edit search queries, journal sweeps, NIH institute filters.
-- **Digest prompts** — copy `research-digest/pipeline/prompts/*.example.txt` to `*.txt` and tune scoring + summary prompts to your researcher profile.
-- **Seed papers** — copy `research-digest/pipeline/data/seed-pmids.example.json` to `seed-pmids.json` and populate with your representative papers (Core / Methods / Adjacent buckets), then run `build-profile.js` once.
-- **Scientific identity** — copy `templates/scientific-identity-template.md` to `scientific-identity.md`, fill it in (role, lab, current grants, key terms, preferred journals), and load it at the start of any science session. Gitignored.
+- **Digest topics**: copy `research-digest/pipeline/config/topics.example.json` to `topics.json` and replace the example with who you are, one topic per research interest (a scoring-prompt line and its PubMed searches), and calibration examples. The paper-scoring prompt is built from this file. After the first edit, change topics with `/new-topic` or `topic-check.js` and `topic-apply.js`.
+- **Digest configs**: copy `journals-config.example.json` and `grants-config.example.json` to `*.json` and edit the journal sweeps, keyword tiers and NIH filters.
+- **Digest prompts**: copy `research-digest/pipeline/prompts/*.example.txt` to `*.txt` and tune the summary and grant prompts.
+- **Seed papers**: copy `research-digest/pipeline/data/seed-pmids.example.json` to `seed-pmids.json`, fill in your representative papers, and run `build-profile.js` once.
+- **Scientific identity**: copy `templates/scientific-identity-template.md` to `scientific-identity.md`, fill it in, and load it at the start of a science session.
 
-See [`docs/customization.md`](docs/customization.md) for the full walkthrough and a fresh-adoption checklist.
+See [`docs/customization.md`](docs/customization.md) for the full walkthrough and a checklist.
+
+## Other things built on the same setup
+
+The same machine, agents and habits run a few other tools that are not in this repo and may be written up separately if there is interest:
+
+- A thought-capture inbox: a quick note is researched by an agent and filed for later triage.
+- A negotiation loop in which two different coding agents settle a spec over a fixed number of rounds, one writing and one reviewing.
+- A daily check of installed software versions that opens a task only when an update matters.
+- Personal assistant agents for reminders and email.
 
 ## Citation
 
