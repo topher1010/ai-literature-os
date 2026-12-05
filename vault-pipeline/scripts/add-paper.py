@@ -1587,8 +1587,10 @@ def main():
         if not fpath.exists():
             log(f"PMID file not found: {fpath}")
             sys.exit(1)
-        file_pmids = [line.strip() for line in fpath.read_text().splitlines()
-                      if line.strip() and line.strip().isdigit()]
+        # Allow "12345678  # note" lines: text after a # is a comment.
+        file_lines = [line.split("#", 1)[0].strip()
+                      for line in fpath.read_text().splitlines()]
+        file_pmids = [p for p in file_lines if p and p.isdigit()]
         log(f"Read {len(file_pmids)} PMIDs from {fpath.name}")
         for pmid in file_pmids:
             work.append((pmid, None))
