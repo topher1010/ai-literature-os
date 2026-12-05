@@ -11,7 +11,7 @@ moving every paper up the full-text ladder (abstract-only < pdf < publisher-html
 Three phases:
   Phase 1: Abstract-only stubs → JATS full text
     Finds papers with enrichment_status: abstract-only, re-checks NCBI PMC for a
-    PMCID, then Europe PMC's fullTextXML (by PMID), and upgrades with full text
+    PMCID, then Europe PMC's fullTextXML (by PMCID), and upgrades with full text
     if available. Sets enrichment_status: pmcid or epmc.
 
   Phase 2: PDF/Docling text → PMC full text
