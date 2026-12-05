@@ -19,7 +19,10 @@ When a published version is found:
   - Fetch PMC full text if available (upgrade body)
   - Preserve existing tags, key_findings, related_papers, integrated date
 
-Run via sync-vault.sh. Processes up to --batch N papers per run.
+Run via sync-vault.sh. Processes up to --batch N papers per run, least
+recently checked first (check times in $NAV_DIR/_last-checked.json, see
+last_checked.py). A check that failed on a network error is not recorded, so
+that paper comes first on the next run.
 
 Usage:
     python upgrade-preprints.py --all           # Check all preprints
@@ -37,9 +40,12 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from urllib.error import URLError
+from http.client import HTTPException
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
+
+import last_checked
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
@@ -60,6 +66,11 @@ FIELD_ORDER = [
     "enrichment_status", "status", "subtopics", "key_findings",
     "related_papers", "tags", "integrated",
 ]
+
+CHECK_SCOPE = "upgrade-preprints"   # key in $NAV_DIR/_last-checked.json
+
+# Set when a request in the current paper's check failed on the network.
+_net = {"failed": False}
 
 GENERIC_MESH = {
     "Animals", "Mice", "Rats", "Humans", "Male", "Female", "Adult",
@@ -116,41 +127,9 @@ def write_frontmatter(fm, body):
     return "\n".join(lines) + "\n" + body
 
 
-def _append_field(lines, key, val):
-    if key == "title":
-        escaped = str(val).replace('"', '\\"')
-        lines.append(f'title: "{escaped}"')
-    elif key in ("authors", "subtopics"):
-        if isinstance(val, list):
-            lines.append(f"{key}: [{', '.join(str(v) for v in val)}]")
-        else:
-            lines.append(f"{key}: {val}")
-    elif key in ("key_findings", "related_papers"):
-        if isinstance(val, list) and val:
-            lines.append(f"{key}:")
-            for item in val:
-                if key == "key_findings":
-                    escaped = str(item).replace('"', '\\"')
-                    lines.append(f'  - "{escaped}"')
-                else:
-                    lines.append(f"  - {item}")
-        else:
-            lines.append(f"{key}: []")
-    elif key == "tags":
-        if isinstance(val, list) and val:
-            items = ", ".join(f'"{t}"' for t in val)
-            lines.append(f"tags: [{items}]")
-        else:
-            lines.append(f"tags: []")
-    elif isinstance(val, bool):
-        lines.append(f"{key}: {'true' if val else 'false'}")
-    elif isinstance(val, int):
-        lines.append(f"{key}: {val}")
-    elif isinstance(val, str) and any(c in val for c in [':', '#', '{', '}']):
-        escaped = val.replace('"', '\\"')
-        lines.append(f'{key}: "{escaped}"')
-    else:
-        lines.append(f"{key}: {val}")
+# One field writer for every script that rewrites notes: simple values stay
+# bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
+from frontmatter_yaml import append_field as _append_field  # noqa: E402
 
 
 def ncbi_get(endpoint, params):
@@ -159,8 +138,11 @@ def ncbi_get(endpoint, params):
     try:
         with urlopen(url, timeout=30) as r:
             return r.read().decode("utf-8", errors="replace")
-    except URLError as e:
+    except (OSError, HTTPException) as e:
+        # OSError, not URLError: a read timeout raises a bare TimeoutError.
         log(f"  Network error: {e}")
+        if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code != 429):
+            _net["failed"] = True
         return None
 
 
@@ -482,6 +464,8 @@ def main():
             fm, _ = parse_frontmatter(f.read_text(encoding="utf-8"))
             if fm.get("status") == "preprint":
                 targets.append(f)
+        times = last_checked.load_times(CHECK_SCOPE, log=log)
+        targets = last_checked.order_least_recent(targets, times)
         if args.batch > 0:
             targets = targets[:args.batch]
         log(f"Found {len(targets)} preprints to check (batch={args.batch or 'all'})")
@@ -494,8 +478,11 @@ def main():
             log(f"Not found: {f}")
             counts["failed"] += 1
             continue
+        _net["failed"] = False
         result = upgrade_preprint(f, dry_run=args.dry_run)
         counts[result] += 1
+        if not args.dry_run and not _net["failed"]:
+            last_checked.record_checked(CHECK_SCOPE, f.name, log=log)
 
     log(f"\n{'='*60}")
     log(f"Upgraded: {counts['upgraded']} | Skipped: {counts['skipped']} | "

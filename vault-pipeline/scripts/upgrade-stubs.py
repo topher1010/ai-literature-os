@@ -27,10 +27,13 @@ Three phases:
     body is found (no length test). This is what lets a manually-ingested
     publisher-html paper later become a clean JATS paper.
 
-Run in cron via sync-vault.sh. Processes up to --batch N papers per run.
+Run in cron via sync-vault.sh. Processes up to --batch N papers per phase per
+run, least recently checked first (check times in $NAV_DIR/_last-checked.json,
+see last_checked.py), so every eligible paper is eventually checked.
 
 Network failures (timeouts, dropped connections, 5xx) are logged and the paper
-is left as it is; it is re-checked on the next run. They never abort the batch.
+is left as it is. The check is not recorded, so the paper comes first on the
+next run. They never abort the batch.
 
 Required env: VAULT_DIR. Optional: LOG_DIR (default ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs).
 
@@ -50,9 +53,11 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from http.client import HTTPException
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+import last_checked
 from fulltext_tier import fulltext_tier
 
 # ── Configuration ──────────────────────────────────────────────────────────────
@@ -63,6 +68,17 @@ LOG_FILE = LOG_DIR / "upgrade-stubs.log"
 NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 EPMC_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 RATE_LIMIT_DELAY = 0.4
+CHECK_SCOPE = "upgrade-stubs"   # key in $NAV_DIR/_last-checked.json
+
+# Set when a request in the current paper's check failed on the network.
+_net = {"failed": False}
+
+
+def _note_net_error(e):
+    """A 4xx other than 429 is an answer (404: no full text there), not a
+    network failure."""
+    if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code != 429):
+        _net["failed"] = True
 
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
@@ -120,35 +136,9 @@ def write_frontmatter(fm, body):
     return "\n".join(lines) + "\n" + body
 
 
-def _append_field(lines, key, val):
-    if key == "title":
-        escaped = str(val).replace('"', '\\"')
-        lines.append(f'title: "{escaped}"')
-    elif key in ("authors", "subtopics"):
-        if isinstance(val, list):
-            lines.append(f"{key}: [{', '.join(str(v) for v in val)}]")
-        else:
-            lines.append(f"{key}: {val}")
-    elif key in ("key_findings", "related_papers"):
-        if isinstance(val, list) and val:
-            lines.append(f"{key}:")
-            for item in val:
-                if key == "key_findings":
-                    escaped = str(item).replace('"', '\\"')
-                    lines.append(f'  - "{escaped}"')
-                else:
-                    lines.append(f"  - {item}")
-        else:
-            lines.append(f"{key}: []")
-    elif isinstance(val, bool):
-        lines.append(f"{key}: {'true' if val else 'false'}")
-    elif isinstance(val, int):
-        lines.append(f"{key}: {val}")
-    elif isinstance(val, str) and any(c in val for c in [':', '#', '{', '}']):
-        escaped = val.replace('"', '\\"')
-        lines.append(f'{key}: "{escaped}"')
-    else:
-        lines.append(f"{key}: {val}")
+# One field writer for every script that rewrites notes: simple values stay
+# bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
+from frontmatter_yaml import append_field as _append_field  # noqa: E402
 
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
@@ -161,6 +151,7 @@ def ncbi_get(endpoint, params):
             return r.read().decode("utf-8", errors="replace")
     except (OSError, HTTPException) as e:
         log(f"  Network error: {e}")
+        _note_net_error(e)
         return None
 
 
@@ -280,6 +271,7 @@ def _http_get(url, timeout=30):
         # used to escape and kill the run. The stub stays
         # abstract-only and is re-checked on the next nightly run.
         log(f"  EPMC: {type(e).__name__}: {e}")
+        _note_net_error(e)
         return None
 
 
@@ -299,6 +291,8 @@ def fetch_epmc_pmcid(pmid):
             data = json.loads(r.read().decode("utf-8", errors="replace"))
     except (OSError, HTTPException, json.JSONDecodeError) as e:
         log(f"  EPMC search: {e}")
+        if not isinstance(e, json.JSONDecodeError):
+            _note_net_error(e)
         return None
     results = (data.get("resultList") or {}).get("result") or []
     if not results:
@@ -383,6 +377,9 @@ def upgrade_file(filepath, dry_run=False):
         # No body anywhere yet. If NCBI surfaced a PMCID (abstract-only in PMC),
         # save it for reference but keep status abstract-only.
         if pmcid and not fm.get("pmcid"):
+            if dry_run:
+                log(f"  [DRY RUN] Would save PMCID {pmcid}; no full body yet")
+                return "skipped"
             fm["pmcid"] = pmcid
             filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
             log(f"  Saved PMCID {pmcid} but no full body yet; staying abstract-only")
@@ -448,6 +445,9 @@ def upgrade_to_pmc(filepath, dry_run=False):
         log(f"  PMC returned abstract-only (no body sections) — keeping existing text")
         # Save PMCID for reference if we didn't have it
         if not fm.get("pmcid"):
+            if dry_run:
+                log(f"  [DRY RUN] Would save PMCID {pmcid}; existing body kept")
+                return "skipped"
             fm["pmcid"] = pmcid
             filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
             log(f"  Saved PMCID but kept existing body")
@@ -547,6 +547,16 @@ def upgrade_html_to_jats(filepath, dry_run=False):
 
 # ── CLI ────────────────────────────────────────────────────────────────────────
 
+def _check(f, phase_fn, dry_run):
+    """Run one phase's check on one paper and record the check time, unless
+    this is a dry run or a request failed on the network."""
+    _net["failed"] = False
+    result = phase_fn(f, dry_run=dry_run)
+    if not dry_run and not _net["failed"]:
+        last_checked.record_checked(CHECK_SCOPE, f.name, log=log)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -591,6 +601,10 @@ def main():
             fm, _ = parse_frontmatter(f.read_text(encoding="utf-8"))
             _classify(fm, f)
 
+        times = last_checked.load_times(CHECK_SCOPE, log=log)
+        abstract_targets = last_checked.order_least_recent(abstract_targets, times)
+        pmc_upgrade_targets = last_checked.order_least_recent(pmc_upgrade_targets, times)
+        html_recheck_targets = last_checked.order_least_recent(html_recheck_targets, times)
         if args.batch > 0:
             abstract_targets = abstract_targets[:args.batch]
             pmc_upgrade_targets = pmc_upgrade_targets[:args.batch]
@@ -619,7 +633,7 @@ def main():
             log(f"Not found: {f}")
             counts["failed"] += 1
             continue
-        result = upgrade_file(f, dry_run=args.dry_run)
+        result = _check(f, upgrade_file, args.dry_run)
         counts[result] += 1
 
     # Phase 2: upgrade PDF/pubmed papers to PMC where available and better
@@ -628,7 +642,7 @@ def main():
             log(f"Not found: {f}")
             counts["failed"] += 1
             continue
-        result = upgrade_to_pmc(f, dry_run=args.dry_run)
+        result = _check(f, upgrade_to_pmc, args.dry_run)
         counts[result] += 1
 
     # Phase 3: re-check publisher-html papers for JATS (PMC/EPMC)
@@ -637,7 +651,7 @@ def main():
             log(f"Not found: {f}")
             counts["failed"] += 1
             continue
-        result = upgrade_html_to_jats(f, dry_run=args.dry_run)
+        result = _check(f, upgrade_html_to_jats, args.dry_run)
         counts[result] += 1
 
     log(f"\n{'='*60}")

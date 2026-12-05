@@ -108,7 +108,7 @@ add-paper.py --html "<url>" --selector "div.article__body"
 
 `--dry-run` is a global flag. A dry run writes nothing, so **do not** run the post-intake index update after it (that step embeds, which is billable).
 
-What it does: fetches the page, extracts clean markdown, runs a **quality gate** (word-count floor, heading presence, paywall markers), then either **upgrades the matching abstract-only or PDF vault file in place** (all frontmatter preserved) or creates a new entry, stamping `enrichment_status: publisher-html`, `full_text: true`. Needs `pandoc` on `PATH` and `beautifulsoup4` installed.
+What it does: fetches the page, extracts clean markdown, runs a **quality gate** (word-count floor, heading presence, paywall markers), then either **upgrades the matching abstract-only or PDF vault file in place** (all frontmatter preserved) or creates a new entry, stamping `enrichment_status: publisher-html`, `full_text: true`. Needs `pandoc` on `PATH` and `beautifulsoup4` installed. Without `--doi`, the DOI is read from the page, and an existing note is replaced only if that DOI also appears in the URL or the page title matches the note's title; otherwise the script refuses and asks for `--doi`. A note already at publisher-html or JATS is never replaced.
 
 Where `publisher-html` sits on the full-text ladder (`fulltext_tier.py`): **below JATS**, so the nightly `upgrade-stubs.py` still ratchets the paper up to PMC or Europe PMC when it appears there, and **above PDF**, so a later PDF never overwrites it.
 

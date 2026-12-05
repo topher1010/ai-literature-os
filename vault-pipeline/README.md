@@ -28,6 +28,8 @@ vault-pipeline/
 │   │   # shared modules, imported or sourced by the scripts above:
 │   ├── fulltext_tier.py        # The full-text ladder, in one place
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)
+│   ├── last_checked.py         # Last-checked sidecar for the nightly upgraders (never raises)
+│   ├── frontmatter_yaml.py     # The one frontmatter field writer (quoting rules)
 │   ├── claude_cli.py           # Resolve `claude`, run it with zero tools (Python)
 │   ├── resolve-claude.sh       # Same, for shell scripts
 │   └── empty-mcp.json          # Empty MCP config used by the zero-tool flags
@@ -71,7 +73,7 @@ Every step logs and continues on failure; one bad paper or one missing binary ne
 - Positional identifiers may be PMIDs, PubMed URLs, doi.org URLs or bare DOIs. DOIs are resolved to PMIDs via NCBI esearch. Anything else is skipped, because `efetch` silently answers PMID 10 for junk input.
 - Network calls retry timeouts, dropped connections, 429 and 5xx (2 s, then 6 s). A lookup that still fails is logged as `LOOKUP FAILED` and listed in the run summary; the paper is written abstract-only, and the nightly `upgrade-stubs.py` re-checks it. A failed lookup is never reported as "no full text".
 - `--biorxiv` on a DOI that is already in the vault as an abstract-only stub upgrades it in place instead of skipping.
-- `--html URL [--doi DOI] [--selector CSS]` ingests open publisher full text as `publisher-html`, behind a quality gate (at least 1,000 words, 2 headings, no paywall markers, at least 3x the existing body on upgrade). The default selector fits Springer Nature article pages. Needs `pandoc` and `beautifulsoup4`.
+- `--html URL [--doi DOI] [--selector CSS]` ingests open publisher full text as `publisher-html`, behind a quality gate (at least 1,000 words, 2 headings, no paywall markers, at least 3x the existing body on upgrade). The default selector fits Springer Nature article pages. Needs `pandoc` and `beautifulsoup4`. The page is untrusted: a DOI read from it replaces an existing note only when the same DOI is in the URL or the page title matches the note's title (otherwise pass `--doi`), notes are matched on their frontmatter `doi:` only, and meta-tag values are checked (digits-only PMID, DOI shape, four-digit year, one line) before they reach the file name or frontmatter.
 - Exit code is non-zero when any import failed, so an importer calling it never records a failed import as done.
 - `--via LABEL` sets the provenance recorded in the date-added sidecar (default `manual`).
 
@@ -89,6 +91,7 @@ Derived data never goes into paper frontmatter: any frontmatter write changes th
 | `_manifest.json` | `convert-vault.py` | Converted sources; `skip: true` blocks a source permanently. |
 | `_added-dates.json` | `add-paper.py`, `upgrade-preprints.py`, `added-dates-backfill.py` | `{pmid or "doi:<doi>": {pmid, doi, file, added, via, basis}}`. Never overwritten; writers lock `_added-dates.json.lock`. Keep `.lock` and `.tmp.*` out of git. |
 | `_organism-facet.json` | `extract-organism.py` (on demand) | Organism per paper (`human`, `mouse`, `rat`, ...; multi-valued) from raw PubMed MeSH check-tags, keyword fallback for unindexed papers. No LLM calls. |
+| `_last-checked.json` | `upgrade-preprints.py`, `upgrade-stubs.py` (`last_checked.py`) | `{scope: {file name: UTC time}}`, scope `upgrade-preprints` or `upgrade-stubs`. Each `--batch N` run takes the N least recently checked candidates (never checked first), so every paper is eventually checked. A check is recorded whether or not it found anything, but not when it failed on a network error (that paper comes first next run) and never under `--dry-run`. Missing or corrupt reads as empty with one log line; the next record replaces a corrupt file and keeps it as `.corrupt`. Writers lock `_last-checked.json.lock`. Disposable: deleting it only resets the rotation. |
 
 ## Unattended `claude -p`
 

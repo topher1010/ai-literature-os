@@ -155,69 +155,10 @@ def write_frontmatter(fm, body):
     return "\n".join(lines) + "\n" + body
 
 
-# Control characters, YAML/Unicode line breaks and lone surrogates.
-_BREAKS_RE = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+')
-# Strings simple enough to write bare (the old writer wrote these bare too).
-_PLAIN_SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .;()/_+&'-]*$")
-_YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
-
-
-def _one_line(val):
-    """Collapse control characters and line breaks to single spaces."""
-    return " ".join(_BREAKS_RE.sub(" ", str(val)).split())
-
-
-def _yaml_scalar(val, flow=False):
-    """The one quoting helper: a one-line YAML scalar for any string value.
-
-    Simple values outside flow lists stay bare, as before, so line-based
-    readers of fields such as enrichment_status keep working. Anything else
-    is written JSON-quoted, which is always a valid YAML double-quoted scalar.
-    """
-    s = _one_line(val)
-    if not flow and _PLAIN_SAFE_RE.match(s) and s.lower() not in _YAML_WORDS:
-        return s
-    return json.dumps(s, ensure_ascii=False)
-
-
-def _flow_item(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return str(v)
-    if isinstance(v, (list, dict)):
-        return json.dumps(v, ensure_ascii=False, default=str)
-    return _yaml_scalar(v, flow=True)
-
-
-def _append_field(lines, key, val):
-    if key == "title":
-        lines.append(f"title: {json.dumps(_one_line(val), ensure_ascii=False)}")
-    elif key in ("authors", "subtopics"):
-        if isinstance(val, list):
-            lines.append(f"{key}: [{', '.join(_flow_item(v) for v in val)}]")
-        else:
-            lines.append(f"{key}: {_yaml_scalar(val)}")
-    elif key in ("key_findings", "related_papers"):
-        if isinstance(val, list) and val:
-            lines.append(f"{key}:")
-            for item in val:
-                if key == "key_findings":
-                    lines.append(f"  - {json.dumps(_one_line(item), ensure_ascii=False)}")
-                else:
-                    lines.append(f"  - {item}")
-        else:
-            lines.append(f"{key}: []")
-    elif isinstance(val, bool):
-        lines.append(f"{key}: {'true' if val else 'false'}")
-    elif isinstance(val, int):
-        lines.append(f"{key}: {val}")
-    elif isinstance(val, list):
-        lines.append(f"{key}: [{', '.join(_flow_item(v) for v in val)}]")
-    elif isinstance(val, dict):
-        lines.append(f"{key}: {json.dumps(val, ensure_ascii=False, default=str)}")
-    else:
-        lines.append(f"{key}: {_yaml_scalar(val)}")
+# One field writer for every script that rewrites notes: simple values stay
+# bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
+# one_line also cleans the model's values in clean_llm_value below.
+from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
 
 
 _DOI_RE = re.compile(r'^10\.\d{4,9}/\S+$')

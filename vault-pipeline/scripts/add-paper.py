@@ -1091,40 +1091,55 @@ def _html_quality_ok(md, existing_body_words=None):
     return True, f"ok ({words} words, {headings} headings)"
 
 
+# The page is untrusted input: values read from its meta tags are checked
+# before they reach a file name, the frontmatter or the choice of note to replace.
+_HTML_DOI_RE = re.compile(r'^10\.\d{4,9}/\S+$')
+_HTML_PMID_RE = re.compile(r'^\d{1,9}$')
+
+
+def _valid_doi(v):
+    """A DOI-shaped string, or None."""
+    s = _one_line(v or "").rstrip(".") if v else ""
+    return s if _HTML_DOI_RE.match(s) else None
+
+
 def _doi_from_html_or_url(html, url):
     """Best-effort DOI from citation meta tags, then the URL."""
     for name in ("citation_doi", "DC.Identifier", "dc.identifier", "prism.doi"):
         for v in _meta_all(html, name):
             m = re.search(r'(10\.\d{4,9}/\S+)', v)
-            if m:
-                return m.group(1).rstrip(".")
+            if m and _valid_doi(m.group(1)):
+                return _valid_doi(m.group(1))
     m = re.search(r'(10\.\d{4,9}/[^\s?#"]+)', url)
-    return m.group(1) if m else None
+    return _valid_doi(m.group(1)) if m else None
 
 
 def _art_from_html_meta(html, doi):
     """Build a minimal article dict from citation meta tags (fallback when the
     DOI has no PubMed record yet; common for brand-new OA papers)."""
-    title = (_meta_all(html, "citation_title") or [""])[0]
-    authors = [_abbreviate_author_name(a) for a in _meta_all(html, "citation_author") if a.strip()]
-    journal = (_meta_all(html, "citation_journal_title") or [""])[0]
-    date = (_meta_all(html, "citation_publication_date")
-            or _meta_all(html, "citation_online_date") or [""])[0]
-    year = None
-    if date:
-        yr = re.split(r'[-/]', date)[0]
-        year = int(yr) if yr.isdigit() else None
-    abstract = (_meta_all(html, "DC.Description") or _meta_all(html, "citation_abstract") or [""])[0]
-    pmid = (_meta_all(html, "citation_pmid") or [None])[0]
+    title = _one_line((_meta_all(html, "citation_title") or [""])[0])
+    authors = [_abbreviate_author_name(_one_line(a)) for a in _meta_all(html, "citation_author")
+               if _one_line(a)]
+    journal = _one_line((_meta_all(html, "citation_journal_title") or [""])[0])
+    date = _one_line((_meta_all(html, "citation_publication_date")
+                      or _meta_all(html, "citation_online_date") or [""])[0])
+    m = re.match(r'(\d{4})(?:$|[-/])', date)
+    year = int(m.group(1)) if m else None
+    abstract = _one_line((_meta_all(html, "DC.Description") or _meta_all(html, "citation_abstract") or [""])[0])
+    pmid = _one_line((_meta_all(html, "citation_pmid") or [""])[0])
     return {
-        "pmid": pmid, "title": title.rstrip("."), "authors": authors,
-        "journal": journal, "year": year, "doi": doi, "abstract": abstract,
+        "pmid": pmid if _HTML_PMID_RE.match(pmid) else None,
+        "title": title.rstrip("."), "authors": authors,
+        "journal": journal, "year": year, "doi": _valid_doi(doi), "abstract": abstract,
         "mesh_terms": [],
     }
 
 
 def find_vault_file_by_doi(doi):
-    """Return the vault .md Path whose `doi:` matches, or None."""
+    """Return the vault .md Path whose frontmatter `doi:` matches, or None.
+
+    Only the frontmatter block is searched: a body or reference list holds
+    other papers' DOIs."""
     if not doi:
         return None
     doi_l = doi.strip().lower()
@@ -1132,10 +1147,39 @@ def find_vault_file_by_doi(doi):
         if f.name.startswith("_"):
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
-        m = re.search(r'^doi:\s*(.+)', text, re.MULTILINE)
+        fm = re.match(r'^---\n(.*?)\n---', text, re.DOTALL)
+        m = re.search(r'^doi:\s*(.+)', fm.group(1), re.MULTILINE) if fm else None
         if m and m.group(1).strip().strip('"').strip("'").lower() == doi_l:
             return f
     return None
+
+
+def _norm_title(t):
+    """Lower case, punctuation and runs of whitespace collapsed to one space."""
+    return " ".join(re.sub(r'[\W_]+', " ", _one_line(t or "").lower()).split())
+
+
+def _note_title(fm_inner):
+    try:
+        import yaml
+        return str((yaml.safe_load(fm_inner) or {}).get("title") or "")
+    except Exception:
+        m = re.search(r'^title:\s*(.*)$', fm_inner, re.MULTILINE)
+        return m.group(1).strip().strip('"\'') if m else ""
+
+
+def _inferred_doi_confirmed(doi, url, html, fm_inner):
+    """A DOI read from the page may replace an existing note only if the DOI is
+    also in the URL the user passed, or the page title matches the note's."""
+    from urllib.parse import unquote
+    if doi.lower() in unquote(url).lower():
+        return True
+    page_title = (_meta_all(html, "citation_title") or [""])[0]
+    if not page_title:
+        m = re.search(r'<title[^>]*>(.*?)</title>', html, re.IGNORECASE | re.DOTALL)
+        page_title = m.group(1) if m else ""
+    a, b = _norm_title(page_title), _norm_title(_note_title(fm_inner))
+    return bool(a) and a == b
 
 
 def _is_abstract_only_stub(path):
@@ -1194,6 +1238,7 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
             f"Pass --selector, or fall back to a manual browser Save-As.")
         return "failed"
 
+    doi_given = bool(doi)
     if not doi:
         doi = _doi_from_html_or_url(html, url)
     if not doi:
@@ -1210,6 +1255,13 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
             log(f"  {existing.name} has no frontmatter; refusing to overwrite")
             return "skipped"
         fm_inner, old_body = m.group(1), m.group(2)
+        # A DOI read from the page chooses which note is replaced, so it must be
+        # confirmed by the URL or the title. --doi is the user's own choice.
+        if not doi_given and not _inferred_doi_confirmed(doi, url, html, fm_inner):
+            log(f"  DOI {doi} was read from the page and matches {existing.name}, but neither "
+                f"the URL nor the page title confirms it; refusing. Re-run with --doi {doi} "
+                f"if that note is the intended target.")
+            return "skipped"
         # Text only moves up the ladder (fulltext_tier.py). The DOI may have been
         # read from the page itself, so never let a fetched page replace a body
         # that is already publisher-html or JATS.
@@ -1264,7 +1316,11 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
     filename = make_filename(art)
     outpath = VAULT_DIR / filename
     if outpath.exists():
-        outpath = VAULT_DIR / f"{outpath.stem}-{art.get('pmid') or 'html'}.md"
+        pmid_s = str(art.get("pmid") or "")
+        outpath = VAULT_DIR / f"{outpath.stem}-{pmid_s if _HTML_PMID_RE.match(pmid_s) else 'html'}.md"
+    if outpath.resolve().parent != VAULT_DIR.resolve():
+        log(f"  Output path {outpath} is outside the vault directory; refusing")
+        return "failed"
 
     if dry_run:
         log(f"  [DRY RUN] Would create {outpath.name} [publisher-html] ({reason})")
@@ -1296,35 +1352,9 @@ def write_frontmatter(fm, body):
     return "\n".join(lines) + "\n" + body
 
 
-def _append_field(lines, key, val):
-    if key == "title":
-        escaped = str(val).replace('"', '\\"')
-        lines.append(f'title: "{escaped}"')
-    elif key in ("authors", "subtopics"):
-        if isinstance(val, list):
-            lines.append(f"{key}: [{', '.join(str(v) for v in val)}]")
-        else:
-            lines.append(f"{key}: {val}")
-    elif key in ("key_findings", "related_papers"):
-        if isinstance(val, list) and val:
-            lines.append(f"{key}:")
-            for item in val:
-                if key == "key_findings":
-                    escaped = str(item).replace('"', '\\"')
-                    lines.append(f'  - "{escaped}"')
-                else:
-                    lines.append(f"  - {item}")
-        else:
-            lines.append(f"{key}: []")
-    elif isinstance(val, bool):
-        lines.append(f"{key}: {'true' if val else 'false'}")
-    elif isinstance(val, int):
-        lines.append(f"{key}: {val}")
-    elif isinstance(val, str) and any(c in val for c in [':', '#', '{', '}']):
-        escaped = val.replace('"', '\\"')
-        lines.append(f'{key}: "{escaped}"')
-    else:
-        lines.append(f"{key}: {val}")
+# One field writer for every script that rewrites notes: simple values stay
+# bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
+from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
 
 
 # ── File generation ────────────────────────────────────────────────────────────

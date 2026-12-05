@@ -111,6 +111,7 @@ Three layers of pull-based navigation. The vault is the data; this is how you fi
 | `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper, computed from embeddings already in QMD (zero API calls). The canonical source for "what is near this paper". Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it. |
 | `_added-dates.json` | `add-paper.py`, `upgrade-preprints.py`, `added-dates-backfill.py` | When and how each paper was added (`via`: `manual`, `digest-save`, ...). Entries are never overwritten; writers take a lock. Read by the digest's drift check. |
 | `_organism-facet.json` | `extract-organism.py` (on demand) | Organism per paper from PubMed MeSH check-tags. No LLM calls. |
+| `_last-checked.json` | `upgrade-preprints.py`, `upgrade-stubs.py` | When each paper was last checked, per script. The nightly `--batch` runs take the least recently checked papers first, so none is starved. A network failure is not recorded, so that paper is retried first. Disposable. |
 | `_manifest.json` | `convert-vault.py` | Converted sources, so re-converting the same PDF is a no-op. `skip: true` blocks a source permanently. |
 | `_topic-bridges.md` | `cluster-vault-graph.py` | Papers that bridge two or more clusters. |
 | `_topic-other.md` | `cluster-vault-graph.py` | Papers with no embedding yet. Growth here is an embedding problem, not a clustering one. |

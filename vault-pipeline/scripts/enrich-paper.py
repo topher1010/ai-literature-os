@@ -187,35 +187,9 @@ def write_frontmatter(fm, body):
     return "\n".join(lines) + "\n" + body
 
 
-def _append_field(lines, key, val):
-    if key == "title":
-        escaped = str(val).replace('"', '\\"')
-        lines.append(f'title: "{escaped}"')
-    elif key in ("authors", "subtopics"):
-        if isinstance(val, list):
-            lines.append(f"{key}: [{', '.join(str(v) for v in val)}]")
-        else:
-            lines.append(f"{key}: {val}")
-    elif key in ("key_findings", "related_papers"):
-        if isinstance(val, list) and val:
-            lines.append(f"{key}:")
-            for item in val:
-                if key == "key_findings":
-                    escaped = str(item).replace('"', '\\"')
-                    lines.append(f'  - "{escaped}"')
-                else:
-                    lines.append(f"  - {item}")
-        else:
-            lines.append(f"{key}: []")
-    elif isinstance(val, bool):
-        lines.append(f"{key}: {'true' if val else 'false'}")
-    elif isinstance(val, int):
-        lines.append(f"{key}: {val}")
-    elif isinstance(val, str) and any(c in val for c in [':', '#', '{', '}']):
-        escaped = val.replace('"', '\\"')
-        lines.append(f'{key}: "{escaped}"')
-    else:
-        lines.append(f"{key}: {val}")
+# One field writer for every script that rewrites notes: simple values stay
+# bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
+from frontmatter_yaml import append_field as _append_field  # noqa: E402
 
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
