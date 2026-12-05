@@ -25,7 +25,7 @@ The repo wires existing tools into one system: [QMD](https://github.com/tobi/qmd
 
 It is a reference implementation, shared so you can read it, fork it and adapt it. It is not a maintained product. The system finds and synthesizes evidence; the writing is yours.
 
-<img src="docs/img/overview.svg" alt="Overview diagram. Papers enter the Science Vault three ways: the weekly research digest (PubMed, bioRxiv and NIH RePORTER, scored against your research interests), the /add-papers skill (by PMID or DOI), and PDFs converted with Docling. The vault holds one markdown file per paper plus a separate navigation layer, indexed by QMD for search and PaperQA2 for synthesis. Agents and skills search, synthesize and brainstorm from the vault with the scientist." width="100%">
+<img src="docs/img/overview.svg" alt="Overview diagram in three bands. Intake pipeline: papers come in through PDF conversion with Docling and the /add-papers skill (by PMID or DOI), both feeding nightly processing (enrich from PubMed and PMC, LLM tags and key findings, vectors through OpenRouter, topic maps and paper neighbors). A third card, the weekly research digest, finds and scores new papers; its dashed arrow notes that the importer for papers saved there is not included. Science Vault: one markdown file per paper, with a navigation layer built from the papers (topic maps, paper neighbors, sidecars, the PaperQA2 index). Grounded thinking: agents search (QMD keyword and vector search), synthesize (PaperQA2 with passage citations), critique a draft's claims and brainstorm from your own papers, and a vault librarian checks the pipeline's health twice a week." width="100%">
 
 ### 1. The Science Vault
 
@@ -38,7 +38,7 @@ It is a reference implementation, shared so you can read it, fork it and adapt i
 
 Papers come in three ways:
 
-- **The weekly research digest** ([`research-digest/`](research-digest/)) is for discovery. It polls PubMed, bioRxiv and NIH RePORTER, scores every candidate with Claude against your research interests, and shows the week on a small web site (Supabase and Vercel). Your interests are a data file, `topics.json`. A monthly check, "Living Interests", compares what you add to the vault with those topics and proposes new ones on the page. Saving a paper on the page marks it for the vault. The live deployment is at [research-digest.tophertech.org](https://research-digest.tophertech.org/).
+- **The weekly research digest** ([`research-digest/`](research-digest/)) is for discovery. It polls PubMed, bioRxiv and NIH RePORTER, scores every candidate with Claude against your research interests, and shows the week on a small web site (Supabase and Vercel). Your interests are a data file, `topics.json`. A monthly check, "Living Interests", compares what you add to the vault with those topics and proposes new ones on the page. Saving a paper on the page marks it for the vault (importer not included). The live deployment is at [research-digest.tophertech.org](https://research-digest.tophertech.org/).
 - **`/add-papers`** (`add-paper.py`) takes PMIDs, DOIs, PubMed or doi.org URLs, bioRxiv and medRxiv DOIs, an open publisher page (`--html`), or a page saved from your browser (`extract-mhtml.py`).
 - **PDFs** dropped into `$SOURCE_DIR` are converted with Docling, matched to PubMed and deduplicated.
 
