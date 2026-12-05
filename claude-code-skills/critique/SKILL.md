@@ -2,7 +2,7 @@
 name: critique
 description: Adversarial review of a science document — punches holes in claims, verifies every PMID, flags single-source synthesis, contrarian framing without convergence, and cross-species/cross-paradigm extrapolation. Use this skill when the user wants to stress-test a doc before it goes out, says "critique this", "review this for problems", "find holes in", "audit this draft", "what's wrong with this", "skeptical review", "punch holes in", "stress-test this doc", "check this before it goes out", or hands off a draft from a science-writing skill and asks for a check pass. Returns a structured concerns list with severity tags and verification actions performed. Does NOT modify the document. Hand back to the primary agent to revise.
 context: fork
-allowed-tools: Read, Glob, Grep, Bash(*), mcp__qmd__search, mcp__qmd__vector_search, mcp__qmd__get, mcp__qmd__multi_get, mcp__pubmed__pubmed_search, mcp__pubmed__pubmed_fetch, mcp__pubmed__pubmed_pmc_fetch, mcp__pubmed__pubmed_related
+allowed-tools: Read, Glob, Grep, Bash(*), mcp__qmd__search, mcp__qmd__vector_search, mcp__qmd__get, mcp__qmd__multi_get
 ---
 
 # Critique
@@ -20,6 +20,19 @@ You are that agent. Be skeptical. Don't be polite. The user is asking you to fin
 One path argument: the absolute path to the document under review. Read the doc first. If the path doesn't resolve or the file is empty, stop and report cleanly.
 
 If the doc has zero PMIDs and zero `(Author Year)` parentheticals, there's nothing for you to verify. Say so and stop.
+
+## PubMed access
+
+This skill verifies citations against PubMed through `pubmed-helper.py` (a thin wrapper around NCBI E-utilities; no MCP server is required or used). Invoke via `Bash`:
+
+```bash
+pubmed-helper.py fetch <PMID>            # bibliographic record (JSON)
+pubmed-helper.py search "<query>"        # PMIDs for a query
+pubmed-helper.py pmc-fetch <PMID>        # PMC full-text XML when PMCID exists
+pubmed-helper.py related <PMID>          # PMIDs related to one PMID
+```
+
+The helper is on `PATH` after install (see `docs/setup.md`). Optional `NCBI_API_KEY` raises rate limits; without it, the helper sleeps ~0.4 s between calls.
 
 ## The eight failure modes you check for
 
@@ -71,7 +84,7 @@ You have a soft budget of ~10–15 tool calls beyond the mechanical PMID verific
 
 **Always do (mechanical, deterministic):**
 
-- For every PMID in the doc, call `mcp__pubmed__pubmed_fetch` and compare the fetched record's first author + year + journal to the doc's `(Author Year)` parenthetical and surrounding text. Mismatch on author or year = `critical` concern, `critique_confidence: high`. This is the load-bearing check.
+- For every PMID in the doc, call `pubmed-helper.py fetch <PMID>` and compare the fetched record's first author + year + journal to the doc's `(Author Year)` parenthetical and surrounding text. Mismatch on author or year = `critical` concern, `critique_confidence: high`. This is the load-bearing check.
 
 **For triaged concerns, by severity:**
 
@@ -84,13 +97,13 @@ You have a soft budget of ~10–15 tool calls beyond the mechanical PMID verific
 | Failure mode | Verification action |
 |---|---|
 | wrong_pmid | (already covered by mandatory pass) |
-| single_source_contrarian | `mcp__pubmed__pubmed_search` for the claim with author-agnostic terms; `mcp__pubmed__pubmed_related` against the cited PMID; `mcp__qmd__vector_search` for the same claim in the vault. Are there 3+ convergent papers the doc didn't engage with? |
+| single_source_contrarian | `pubmed-helper.py search "<claim keywords>"` with author-agnostic terms; `pubmed-helper.py related <PMID>` against the cited PMID; `mcp__qmd__vector_search` for the same claim in the vault. Are there 3+ convergent papers the doc didn't engage with? |
 | single_paper_synthesis | Same as above. Lower bar: are there 1–2 corroborating sources? |
-| cross_domain_leap | `mcp__pubmed__pubmed_fetch` the cited paper. Read its abstract for species, prep, paradigm. Does it match the claim's domain? |
-| exceeds_cited_evidence | If the paper is in the vault and full-text, `mcp__qmd__get` it and check whether the magnitude or scope the doc states is actually in the paper. If abstract-only, try `mcp__pubmed__pubmed_pmc_fetch` for open-access full text. |
+| cross_domain_leap | `pubmed-helper.py fetch <PMID>` for the cited paper. Read its abstract for species, prep, paradigm. Does it match the claim's domain? |
+| exceeds_cited_evidence | If the paper is in the vault and full-text, `mcp__qmd__get` it and check whether the magnitude or scope the doc states is actually in the paper. If abstract-only, try `pubmed-helper.py pmc-fetch <PMID>` for open-access full text. |
 | coverage_gap | `mcp__qmd__search` for the section's topic in the configured collection. If <3 hits with score ≥ 0.5, flag the section as thin coverage. |
-| abstract_vs_fulltext | `mcp__pubmed__pubmed_pmc_fetch` to grab full text if open-access. Otherwise flag with `dismissable_if` noting the primary may have full-text access outside the vault. |
-| confidence_without_convergence | `mcp__pubmed__pubmed_search` for 2–3 corroborating papers. If found, downgrade the concern. If not found, the confident phrasing is unsupported — keep the concern. |
+| abstract_vs_fulltext | `pubmed-helper.py pmc-fetch <PMID>` to grab full text if open-access. Otherwise flag with `dismissable_if` noting the primary may have full-text access outside the vault. |
+| confidence_without_convergence | `pubmed-helper.py search "<claim>"` for 2–3 corroborating papers. If found, downgrade the concern. If not found, the confident phrasing is unsupported — keep the concern. |
 
 **Budget discipline:**
 
@@ -150,10 +163,10 @@ concerns:
     quote: "...[Author A] [Year] (PMID 12345678): [paraphrased claim]..."
     finding: "PMID 12345678 resolves to [Author B], [Year], '[different title],' [different journal]. Not [Author A] [Year]. The correct [Author A] [Year] PMID appears to be 87654321."
     verification:
-      - tool: mcp__pubmed__pubmed_fetch
+      - tool: pubmed-helper.py fetch
         input: "12345678"
         result: "[Author B], [Year], [journal] — unrelated to topic"
-      - tool: mcp__pubmed__pubmed_search
+      - tool: pubmed-helper.py search
         input: "[Author A] [Year] [topic keywords]"
         result: "PMID 87654321 — [Author A] et al., [journal], [Year]"
     suggested_action: "Replace PMID 12345678 with 87654321."
@@ -165,9 +178,9 @@ concerns:
     critique_confidence: medium
     location: "Section 1, opening paragraph"
     quote: "The '[field claim]' framing is overstated..."
-    finding: "Contrarian framing supported by one citation. pubmed_search and qmd_vector_search both return multiple convergent papers (a list of 5+ PMIDs) that the doc doesn't engage with."
+    finding: "Contrarian framing supported by one citation. pubmed-helper search and qmd_vector_search both return multiple convergent papers (a list of 5+ PMIDs) that the doc doesn't engage with."
     verification:
-      - tool: mcp__pubmed__pubmed_search
+      - tool: pubmed-helper.py search
         input: "[claim keywords]"
         result: "7+ convergent papers"
       - tool: mcp__qmd__vector_search
@@ -214,14 +227,4 @@ concerns:
 
 Return the critique block to the parent session. No follow-up questions, no offers to revise. The primary will iterate. Your job is done.
 
-### Pairing with `/consensus-check` (if installed)
-
-If the user's install includes `/consensus-check` (a separate skill that queries Consensus.app's aggregate of 200M+ peer-reviewed papers), three of the eight failure modes are good candidates for downstream verification by the primary agent:
-
-- `single_paper_synthesis` — does the broader literature corroborate the one-paper anchor?
-- `single_source_contrarian` — does the field aggregate confirm or contradict the contrarian framing?
-- `confidence_without_convergence` — is convergent evidence actually out there?
-
-The other five failure modes (`wrong_pmid`, `cross_domain_leap`, `exceeds_cited_evidence`, `coverage_gap`, `abstract_vs_fulltext`) are resolved internally by the tools you already have — Consensus doesn't help.
-
-**Do not recommend `/consensus-check` in your output.** Whether to chain is the primary agent's call, not yours. Your job is to surface concerns honestly and stop.
+**Do NOT recommend `/consensus-check`** in your output, even when concerns look like good candidates for it. `/consensus-check` is explicit-invocation-only — the user must invoke it by name, not on a critique's suggestion. The primary agent will decide whether external corroboration is warranted; your job is to surface concerns honestly and stop. Mapping (for reference, not for action): `single_paper_synthesis`, `single_source_contrarian`, and `confidence_without_convergence` are the failure modes where the primary *might* find Consensus useful. The other five (`wrong_pmid`, `cross_domain_leap`, `exceeds_cited_evidence`, `coverage_gap`, `abstract_vs_fulltext`) are resolved internally — Consensus doesn't help there.

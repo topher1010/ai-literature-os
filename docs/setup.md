@@ -1,6 +1,6 @@
 # Setup
 
-End-to-end installation guide. Plan ~90 minutes for first-time setup, plus build time for the initial vault embedding (proportional to vault size).
+End-to-end installation guide. Setup time depends on your prior experience with Bun, Python venvs, and OpenRouter; the initial embedding pass is proportional to vault size and costs a few cents per hundred papers via OpenRouter Gemini embeddings.
 
 > **Prereq check.** This guide assumes Linux or macOS, a working terminal, basic command-line comfort, and that you can install system packages on your machine. If any of those isn't true, this is not the right repo for you.
 
@@ -49,8 +49,9 @@ VAULT_DIR=$HOME/literature-os/vault
 SOURCE_DIR=$HOME/literature-os/sources
 NAV_DIR=$HOME/literature-os/nav
 OPENROUTER_API_KEY=sk-or-v1-...
-ANTHROPIC_API_KEY=sk-ant-...
 ```
+
+`ANTHROPIC_API_KEY` is only needed if you run the research-digest pipeline (its scoring step calls the Claude CLI directly). The vault skills, QMD, and PaperQA2 route through OpenRouter via `OPENROUTER_API_KEY` and do not need a separate Anthropic key. Optionally set `OPENROUTER_API_KEY_PAPERQA` to bill PaperQA2 synthesis against a dedicated key.
 
 Then create the directories:
 
@@ -99,7 +100,7 @@ echo 'source ~/.config/ai-literature-os.env' >> ~/.bashrc  # or .zshrc
 
 ## Step 5 — Tiny demo path (verify the install)
 
-Add 3 well-cited open-access PMIDs to a test vault. This exercises the full intake → enrichment → embedding → search loop in about five minutes.
+Add 3 well-cited open-access PMIDs to a test vault. This exercises the full intake → enrichment → embedding → search loop end-to-end at low cost — the right way to validate the install before pointing it at your real corpus.
 
 ```bash
 source ~/.config/ai-literature-os.env  # if not already sourced

@@ -12,8 +12,10 @@ set -euo pipefail
 ENV_FILE="${ENV_FILE:-$HOME/.config/ai-literature-os.env}"
 [ -f "$ENV_FILE" ] && source "$ENV_FILE"
 
+# PaperQA2 reaches Sonnet and Haiku via OpenRouter — no Anthropic-direct key
+# is required. Optional OPENROUTER_API_KEY_PAPERQA overrides OPENROUTER_API_KEY
+# inside pqa-query.py so synthesis can bill against a separate line.
 : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY not set; configure in $ENV_FILE}"
-: "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY not set; configure in $ENV_FILE}"
 
 VENV_PYTHON="${VENV_PYTHON:-$HOME/.venvs/ai-literature-os/bin/python}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -67,6 +67,25 @@ add-paper.py 39284561 38107294
 add-paper.py --biorxiv 10.1101/2026.01.15.123456
 ```
 
+### DOIs for published papers
+
+`add-paper.py` accepts a published-journal DOI as a positional argument and resolves it to a PMID via NCBI esearch before fetching:
+
+```bash
+# Both work — the second is resolved to a PMID first
+add-paper.py 23903748
+add-paper.py 10.1038/nature12373
+```
+
+**Defense in depth**: when the user gives you a DOI for a likely-published paper (any DOI prefix other than `10.1101` for BioRxiv or other preprint-server prefixes), prefer to resolve it to a PMID yourself first via `pubmed-helper.py`:
+
+```bash
+pubmed-helper.py by-doi 10.1038/nature12373
+# {"doi": "10.1038/nature12373", "pmid": "23903748"}
+```
+
+Then pass the PMID to `add-paper.py`. This makes the audit trail clearer in the script log. If `by-doi` returns `null`, the DOI is likely a preprint — try `--biorxiv` instead. **Never pass a DOI that points to a preprint as a positional arg** — use `--biorxiv` for those.
+
 ## After running the script
 
 Read the script output carefully. It reports per-paper status:

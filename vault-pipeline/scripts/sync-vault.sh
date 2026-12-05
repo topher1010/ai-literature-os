@@ -12,7 +12,9 @@
 #   sync-vault.sh --skip-integrate # Skip Claude-CLI steps (LLM enrichment + integration + summary)
 #   sync-vault.sh --skip-pqa       # Skip PaperQA2 index rebuild
 #
-# Required env: VAULT_DIR, OPENROUTER_API_KEY, ANTHROPIC_API_KEY.
+# Required env: VAULT_DIR, OPENROUTER_API_KEY.
+# Optional env: ANTHROPIC_API_KEY (only if Claude-CLI integration steps run);
+#               OPENROUTER_API_KEY_PAPERQA (separate billing line for PaperQA2).
 
 set -uo pipefail
 # (no -e: we want individual step failures to log and continue)

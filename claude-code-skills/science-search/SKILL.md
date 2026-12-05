@@ -2,7 +2,7 @@
 name: science-search
 description: Fast search for scientific papers across the local vault (QMD) and PubMed. Use this skill when the user wants to FIND papers — "search for", "find papers on", "what's published about", "do we have papers on", "what has [author] published", or wants to check vault coverage on a topic. Returns paper pointers and brief summaries in 2-10 seconds. NOT for deep synthesis across many papers — if the user asks "what does the literature say about X", "what are the gaps", "summarize the evidence", "what mechanisms have been proposed", or needs passage-level citations for grant writing, use /deep-synthesis instead (it runs PaperQA2 and takes 30-60 seconds).
 context: fork
-allowed-tools: Read, Grep, Glob, Bash(*), mcp__qmd__search, mcp__qmd__vector_search, mcp__qmd__get, mcp__pubmed__pubmed_search, mcp__pubmed__pubmed_fetch, mcp__pubmed__pubmed_pmc_fetch, mcp__pubmed__pubmed_related, mcp__pubmed__pubmed_mesh_lookup
+allowed-tools: Read, Grep, Glob, Bash(*), mcp__qmd__search, mcp__qmd__vector_search, mcp__qmd__get
 ---
 
 # Science Search
@@ -37,13 +37,19 @@ Set `maxResults: 10` and `minScore: 0.5` for both. Results above 0.5 are usually
 
 ### Step 2: PubMed search
 
-Use `mcp__pubmed__pubmed_search` with a focused query. PubMed search tips:
+Use `pubmed-helper.py search` (a thin wrapper around NCBI E-utilities — no MCP server required) with a focused query:
+
+```bash
+pubmed-helper.py search "intermittent fasting insulin sensitivity" --retmax 15
+```
+
+Returns JSON with `pmids: [...]`. Follow up with `pubmed-helper.py fetch <PMID> [<PMID> ...]` to pull bibliographic records (title, authors, year, journal, DOI, abstract) for the hits you want to summarize. PubMed search tips:
 
 - Use MeSH terms when you know them (e.g., "Fibroblast Growth Factors" instead of just a single gene name)
 - Combine with AND/OR as needed
 - Add author names if the user mentioned one
 - Limit to recent years if the question is about current state of knowledge
-- Request 15-20 results max — the user doesn't need 200 hits
+- `--retmax 15-20` keeps the result set manageable — the user doesn't need 200 hits
 
 ### Step 2b: Cluster diversification
 

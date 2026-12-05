@@ -19,8 +19,21 @@ Pass --rebuild to force a full re-index from scratch. Run periodically
 (monthly, or after large imports) to clean up duplicate chunks left by
 re-indexing changed papers.
 
-Required env: VAULT_DIR, OPENROUTER_API_KEY, ANTHROPIC_API_KEY.
-Optional env: PQA_INDEX_DIR (default: $NAV_DIR/paperqa-index).
+Required env: VAULT_DIR, OPENROUTER_API_KEY.
+Optional env:
+    OPENROUTER_API_KEY_PAPERQA — separate billing key for PaperQA2 calls;
+                                 overrides OPENROUTER_API_KEY when set.
+    PQA_INDEX_DIR              — path to index dir (default: $NAV_DIR/paperqa-index).
+    NAV_DIR                    — used to derive PQA_INDEX_DIR if unset.
+    PQA_LLM                    — answer-synthesis model
+                                 (default: openrouter/anthropic/claude-sonnet-4.6).
+    PQA_SUMMARY_LLM            — evidence-summary model
+                                 (default: openrouter/anthropic/claude-haiku-4.5).
+    PQA_EMBEDDING_MODEL        — embedding model
+                                 (default: openrouter/google/gemini-embedding-2-preview).
+
+All model calls go through OpenRouter — no Anthropic-direct API key is needed
+(PaperQA2 invokes Sonnet/Haiku for synthesis through the OpenRouter route).
 """
 
 import asyncio
@@ -48,6 +61,11 @@ assert VAULT_DIR is not None
 NAV_DIR = _env_path("NAV_DIR", default=VAULT_DIR.parent / "nav")
 INDEX_DIR = _env_path("PQA_INDEX_DIR", default=NAV_DIR / "paperqa-index")
 
+# Prefer the PaperQA-dedicated OpenRouter key (separate billing line) when set,
+# otherwise fall back to the shared OPENROUTER_API_KEY.
+if os.environ.get("OPENROUTER_API_KEY_PAPERQA"):
+    os.environ["OPENROUTER_API_KEY"] = os.environ["OPENROUTER_API_KEY_PAPERQA"]
+
 if not os.environ.get("OPENROUTER_API_KEY"):
     sys.exit("ERROR: OPENROUTER_API_KEY not set in environment")
 
@@ -59,8 +77,10 @@ from paperqa.settings import ParsingSettings, MultimodalOptions  # noqa: E402
 
 
 SETTINGS = Settings(
-    llm=os.environ.get("PQA_LLM", "claude-sonnet-4-6"),
-    summary_llm=os.environ.get("PQA_SUMMARY_LLM", "claude-haiku-4-5-20251001"),
+    llm=os.environ.get("PQA_LLM", "openrouter/anthropic/claude-sonnet-4.6"),
+    summary_llm=os.environ.get(
+        "PQA_SUMMARY_LLM", "openrouter/anthropic/claude-haiku-4.5"
+    ),
     embedding=os.environ.get(
         "PQA_EMBEDDING_MODEL", "openrouter/google/gemini-embedding-2-preview"
     ),
