@@ -1,6 +1,6 @@
 # Lessons learned
 
-This is the personal part of the repo. From April to December 2026 I kept a log of everything that broke while this system ran unattended, and of every health-check finding I acted on or dismissed. This page is what that log taught me, grouped by theme.
+This is the personal part of the repo. As I worked through bugs, I realized that I need to keep a log of things that broke while the system ran unattended, as well as every health-check finding I acted on or dismissed. This page tried to summarize that log, including lessons learned. Everything below was written by the AI as a summary. My suggestion would be to point your Coding agent to this list so that it is aware of the issues I ran into.
 
 ## Failures that make no noise
 
@@ -8,7 +8,7 @@ This is the personal part of the repo. From April to December 2026 I kept a log 
 
 In December I found that the nightly search-index update had been failing since about mid-November, leaving 23 papers and 78 notes out of search. The error was logged every night, and I found it only when an intake step failed in front of me.
 
-What changed: the health-check job writes a status file, ok or fail with a reason, and exits with an error when it fails. In this repo the nightly sync and the digest wrapper still only log. The December error still only logs, and alerting on it is an open item.
+What changed: the nightly sync now writes a plain `ERROR` line when the index update fails, and says that new papers are not searchable until it is fixed. The health checker reads the latest sync run for errors, so a failure like this one now appears in its next report, within a few days. There is still no immediate alert: the sync itself only writes to its log, and only the health checker writes a status file that something else can watch.
 
 ### An agent told to call a tool that does not exist carries on without it
 
