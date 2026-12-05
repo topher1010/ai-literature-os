@@ -216,7 +216,7 @@ For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` 
 12. **Cluster and index.** `cluster-vault-graph.py full-run`, then `generate-index.py`.
 13. **PaperQA2 index.** `paperqa-index.py` re-indexes papers whose body sha256 changed.
 
-Every step logs and continues on failure. `generate-summary.py` is a manual tool and is not part of the nightly chain.
+Every step logs and continues on failure.
 
 ### Unpublished, in-review and preprint manuscripts
 

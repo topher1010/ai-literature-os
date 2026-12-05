@@ -25,7 +25,6 @@ vault-pipeline/
 │   ├── extract-organism.py     # Organism facet sidecar from PubMed MeSH (on demand)
 │   ├── added-dates-backfill.py # Fill gaps in the date-added sidecar
 │   ├── parse-endnote.py        # Extract PMIDs from Endnote XML (one-off utility)
-│   ├── generate-summary.py     # Deep-dive summaries (optional; not in the nightly chain)
 │   │   # shared modules, imported or sourced by the scripts above:
 │   ├── fulltext_tier.py        # The full-text ladder, in one place
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)
