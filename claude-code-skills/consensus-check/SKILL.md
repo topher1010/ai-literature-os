@@ -52,6 +52,7 @@ What this skill is **not for**, even when correctly invoked, and the right tool 
 - Paper discovery → `/science-search`
 - Synthesis over the curated vault → `/deep-synthesis`
 - Adversarial review of a draft → `/critique`
+- "Alternate search" or "gap confirmation". These framings tempt overuse of a small quota. If the user wants broader paper discovery, run `/science-search` again with different terms.
 
 ## What you receive
 
@@ -142,7 +143,21 @@ Papers returned by Consensus with only a DOI (no PMID — often preprints or non
 
 ## Step 4: PubMed resolution for identifiers (only on user request)
 
-If the user wants any of the new papers added to the vault, resolve PMIDs via `mcp__pubmed__pubmed_search` using author + year + a distinctive title fragment. Only resolve papers the user actually wants — don't bulk-resolve all 10.
+If the user wants any of the new papers added to the vault, resolve PMIDs with `pubmed-helper.py` (a thin NCBI E-utilities wrapper; no MCP server, no Consensus quota). Search by author + year + a distinctive title fragment; if you have a DOI, use `by-doi`:
+
+```bash
+pubmed-helper.py search "Author 2025 distinctive title fragment" --retmax 3
+pubmed-helper.py by-doi 10.1101/2026.01.15.123456     # {"doi": ..., "pmid": ... or null}
+```
+
+Confirm each hit with `pubmed-helper.py fetch <PMID>` (first author, year, title) before handing it on: a search on a title fragment can return a neighbouring paper. Only resolve papers the user actually wants; don't bulk-resolve all 10.
+
+Format the resolved identifiers so they paste straight into `/add-papers`:
+
+```
+PMIDs: 12345678 87654321
+bioRxiv DOIs: 10.1101/2026.01.15.123456
+```
 
 ## Step 5: Increment quota (only after a successful call)
 

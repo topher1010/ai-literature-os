@@ -35,21 +35,28 @@ Always search the configured QMD collection (default `science`; override via `QM
 
 Set `maxResults: 10` and `minScore: 0.5` for both. Results above 0.5 are usually relevant.
 
-### Step 2: PubMed search
+### Step 2: PubMed search (NCBI E-utilities via `pubmed-helper.py`, no MCP)
 
-Use `pubmed-helper.py search` (a thin wrapper around NCBI E-utilities — no MCP server required) with a focused query:
+There is no PubMed MCP server in this setup, and none is needed. PubMed access is `pubmed-helper.py`, a thin wrapper around the NCBI E-utilities REST API (subcommands `search`, `fetch`, `pmc-fetch`, `related`, `by-doi`; handles rate limiting and the optional `NCBI_API_KEY`). Call it through `Bash`. Do not use the PubMed web interface: it can serve CAPTCHAs to automated or VPN traffic, and the API does not.
 
 ```bash
+# Search -> PMIDs (JSON: {query, count, pmids: [...]})
 pubmed-helper.py search "intermittent fasting insulin sensitivity" --retmax 15
+
+# Bibliographic records for the hits you want to summarize
+# (JSON per paper: pmid, title, authors, year, journal, doi, pmcid, abstract)
+pubmed-helper.py fetch 12345678 23456789
 ```
 
-Returns JSON with `pmids: [...]`. Follow up with `pubmed-helper.py fetch <PMID> [<PMID> ...]` to pull bibliographic records (title, authors, year, journal, DOI, abstract) for the hits you want to summarize. PubMed search tips:
+If a skill names a `mcp__pubmed__*` tool, that tool does not exist here; the call silently does nothing and the result looks vault-only. Use the helper.
+
+PubMed query tips:
 
 - Use MeSH terms when you know them (e.g., "Fibroblast Growth Factors" instead of just a single gene name)
-- Combine with AND/OR as needed
+- Combine with AND/OR; add field tags where useful (`[au]` author, `[tiab]` title/abstract, `[dp]` date, e.g. `2020:2026[dp]`)
 - Add author names if the user mentioned one
 - Limit to recent years if the question is about current state of knowledge
-- `--retmax 15-20` keeps the result set manageable — the user doesn't need 200 hits
+- `--retmax 15-20` keeps the result set manageable; the user doesn't need 200 hits
 
 ### Step 2b: Cluster diversification
 
@@ -62,6 +69,8 @@ grep -l "filename-from-hit" "$NAV_DIR"/_topic-*.md
 ```
 
 If all vault hits concentrate in 1-2 clusters, read the "Related clusters" section at the bottom of those cluster files. Scan 1-2 of the most relevant adjacent clusters for papers the direct search missed — especially papers whose themes connect to the query from a different angle.
+
+**Example:** a search returns six hits, all from one cluster file. Its "Related clusters" section names two adjacent themes. Scanning those surfaces papers that bear on the same mechanism but use different vocabulary, which neither the keyword nor the vector search ranked highly.
 
 **Don't over-expand.** Only diversify when results are clustered tightly (most hits from one cluster). If results already span 3+ clusters, the search is diverse enough. Limit cluster-sourced additions to 3-5 papers.
 
@@ -120,7 +129,7 @@ Return results in this structure. Be concise — the user will read individual p
 
 **If QMD fails or returns errors**, fall back to Glob + Grep against `$VAULT_DIR/` for vault searching. Don't silently skip the vault.
 
-**For very broad queries** (e.g., "obesity and metabolism"), push back and ask the user to narrow it. A search returning 50+ hits isn't useful.
+**For very broad queries** (e.g., "stress and disease"), push back and ask the user to narrow it. A search returning 50+ hits isn't useful.
 
 **Critical engagement applies here too.** If the user's question contains an assumption that the literature contradicts, note it in the quick assessment. Don't just return papers that confirm what they want to hear — include contradictory evidence if it exists.
 

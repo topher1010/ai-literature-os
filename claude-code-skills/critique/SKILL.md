@@ -26,11 +26,14 @@ If the doc has zero PMIDs and zero `(Author Year)` parentheticals, there's nothi
 This skill verifies citations against PubMed through `pubmed-helper.py` (a thin wrapper around NCBI E-utilities; no MCP server is required or used). Invoke via `Bash`:
 
 ```bash
-pubmed-helper.py fetch <PMID>            # bibliographic record (JSON)
-pubmed-helper.py search "<query>"        # PMIDs for a query
-pubmed-helper.py pmc-fetch <PMID>        # PMC full-text XML when PMCID exists
-pubmed-helper.py related <PMID>          # PMIDs related to one PMID
+pubmed-helper.py fetch <PMID> [<PMID> ...]   # bibliographic record(s) as JSON: pmid, title, authors,
+                                             #   year, journal, doi, pmcid, abstract (the verify-a-PMID call)
+pubmed-helper.py search "<query>"            # PMIDs for an author-agnostic corroboration search
+pubmed-helper.py related <PMID>              # PubMed "related articles" neighbors of a cited PMID
+pubmed-helper.py pmc-fetch <PMID>            # PMC full-text XML; errors if the PMID has no PMCID
 ```
+
+Batch the PMIDs of a section into one `fetch` call rather than one call per PMID. Do not use a `mcp__pubmed__*` tool or the PubMed web interface: the tool does not exist here (a call to it silently does nothing, which would make this skill's load-bearing check a no-op), and the web interface can serve CAPTCHAs to automated traffic.
 
 The helper is on `PATH` after install (see `docs/setup.md`). Optional `NCBI_API_KEY` raises rate limits; without it, the helper sleeps ~0.4 s between calls.
 

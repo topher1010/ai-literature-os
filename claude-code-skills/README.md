@@ -1,6 +1,6 @@
 # `claude-code-skills/`
 
-Five [Claude Code skills](https://docs.claude.com/en/docs/claude-code/skills) that I happen to use. Each runs in forked context to keep search results and verification chatter out of the main session.
+Six [Claude Code skills](https://docs.claude.com/en/docs/claude-code/skills) that I happen to use. Five run in forked context to keep search results and verification chatter out of the main session; `/new-topic` runs in the main session because you review its numbers and decide.
 
 > **Agent-agnostic note.** These specific files are Claude Code's skill format — slash commands, frontmatter, allowed-tools. The *operations* they wrap (vault search, deep synthesis, paper intake, adversarial review, claim verification) are general; another agent runtime would need its own equivalents but would do the same work against the same vault and nav layer.
 
@@ -10,7 +10,8 @@ claude-code-skills/
 ├── deep-synthesis/      # PaperQA2 vault-wide synthesis (30-60 sec)
 ├── add-papers/          # PMID/DOI/bioRxiv intake; updates QMD + PaperQA2 immediately
 ├── critique/            # Adversarial review of a draft: PMID verification + 8 failure modes
-└── consensus-check/     # Optional. Claim-defensibility check via Consensus.app MCP (vendor dep)
+├── consensus-check/     # Optional. Claim-defensibility check via Consensus.app MCP (vendor dep)
+└── new-topic/           # Add, fade or retire a research-digest topic (search + prompt line), checked before applying
 ```
 
 ## Routing
@@ -20,6 +21,7 @@ claude-code-skills/
 - `/add-papers` — to **import** new ones (auto-indexed)
 - `/critique` — to **stress-test a draft** for citation/synthesis problems before it ships
 - `/consensus-check` — to **verify a specific claim** against the broader literature aggregate (Consensus.app, paid third-party)
+- `/new-topic`: to **change what the weekly digest follows**: drafts the PubMed searches and the scoring-prompt line for a new interest, measures volume, anchor coverage and sample scores, and applies it only after you approve
 
 The first three cross-reference each other and suggest the alternative when appropriate. `/critique` is read-only and returns a concerns list. `/consensus-check` is explicit-invocation-only.
 
@@ -31,7 +33,16 @@ The first three cross-reference each other and suggest the alternative when appr
 | `/deep-synthesis` | PaperQA2 index + OpenRouter | OpenRouter (paid) | Drop-in. Costs ~3¢/query against your own OpenRouter credit. |
 | `/add-papers` | `add-paper.py` on PATH | PubMed + bioRxiv (free) | Drop-in. |
 | `/critique` | none beyond the vault pipeline | PubMed (free) | Drop-in. |
+| `/new-topic` | Research digest set up, with `config/topics.json` | PubMed (free) + a few Claude calls per check | Drop-in if you run the digest. Never edits `topics.json` itself; `topic-apply.js` does. |
 | `/consensus-check` | Consensus.app account + MCP install + OAuth | Consensus.app (free tier = 30/month MCP queries; paid tiers exist) | Drop-in if you use Claude Code AND have a Consensus.app account. See [`docs/setup.md`](../docs/setup.md) → "Consensus.app integration." |
+
+## PubMed access: `pubmed-helper.py`, no MCP
+
+Every skill that touches PubMed calls `vault-pipeline/scripts/pubmed-helper.py`, a thin wrapper around the NCBI E-utilities REST API (`search`, `fetch`, `pmc-fetch`, `related`, `by-doi`). No PubMed MCP server is needed. A skill that names a tool from a server that is not connected fails silently (the call is simply never made), which is how a PMID-verification step can look like it ran when it did not. If you add your own skills, check every `mcp__<server>__*` name in them against the servers you actually have connected.
+
+## Index updates after intake
+
+`/add-papers` updates PaperQA2 and QMD right after intake. It always goes through `qmd-openrouter.sh`, never bare `qmd` (a bare embed uses a different, local model and trips the vector-dimension guard), and runs the chain without pipes so a failed step stops the chain. See the skill for the details.
 
 ## The `/critique` → `/consensus-check` pairing (optional)
 
@@ -58,7 +69,7 @@ The shipped skills use `$VAULT_DIR` and `$NAV_DIR` env paths and reference scrip
 After cloning:
 
 ```bash
-cp -r claude-code-skills/* ~/.claude/skills/
+for d in claude-code-skills/*/; do cp -r "$d" ~/.claude/skills/; done
 ```
 
 For session context (who the agent is working with), copy `templates/scientific-identity-template.md` to `scientific-identity.md` somewhere your agent loads it. The filled-in version is gitignored.
