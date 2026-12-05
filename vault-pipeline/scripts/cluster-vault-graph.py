@@ -23,14 +23,27 @@ Subcommands:
 Required env: VAULT_DIR.
 Optional env: NAV_DIR (default: $VAULT_DIR/../nav),
               QMD_INDEX (default: ~/.cache/qmd/index.sqlite),
-              CLAUDE_BIN (default: 'claude').
+              CLAUDE_BIN (default: resolved by claude_cli.find_claude()).
+
+Labelling runs `claude -p` with zero tools (see claude_cli.py): the prompt is
+text derived from papers, and the job only needs JSON back. If the claude
+binary is briefly missing (for example mid self-update) the call is retried
+once after 10 s; a second miss raises before any _topic-*.md file is written.
+
+--percentile (soft membership): LOWER TIGHTENS. Each community's threshold is
+the (100 - percentile)th percentile of its own members' similarity to the
+centroid. At 80 a paper joins if it beats the 20th-percentile member; at 50 it
+must beat the median member. Diffuse communities get low thresholds and absorb
+large "related" lists, so if total/core size ratios run above ~3, lower the
+percentile. 40 and below leaves little soft membership at all. --resolution
+and --k change the hard partition and will not fix a diffuse related list.
 
 Usage:
   cluster-vault-graph.py diagnose --sweep
   cluster-vault-graph.py diagnose --resolution 2.5
   cluster-vault-graph.py label --dry-run
   cluster-vault-graph.py generate --dry-run
-  cluster-vault-graph.py full-run --resolution 8.0 --percentile 60
+  cluster-vault-graph.py full-run --resolution 8.0 --percentile 50
 """
 from __future__ import annotations
 
@@ -40,7 +53,6 @@ import json
 import os
 import re
 import sqlite3
-import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -52,10 +64,11 @@ import leidenalg as la
 import numpy as np
 from sklearn.neighbors import kneighbors_graph
 
+from claude_cli import run_zero_tools, untrusted_block
+
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 NAV_DIR = Path(os.environ.get("NAV_DIR", str(VAULT_DIR.parent / "nav"))).expanduser()
 QMD_INDEX = Path(os.environ.get("QMD_INDEX", str(Path.home() / ".cache/qmd/index.sqlite"))).expanduser()
-CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
 QMD_COLLECTION = os.environ.get("QMD_COLLECTION", "science")
 DIMS = int(os.environ.get("EMBEDDING_DIMS", "3072"))
 CACHE_PATH = NAV_DIR / "_topic-cache.json"
@@ -352,7 +365,7 @@ def merge_tiny_communities(partition_membership: list[int], G: ig.Graph, min_siz
 
 
 def compute_soft_membership(
-    names: list[str], matrix: np.ndarray, membership: list[int], percentile: float = 80.0,
+    names: list[str], matrix: np.ndarray, membership: list[int], percentile: float = 50.0,
 ) -> dict[str, list[int]]:
     """Assign papers to additional communities based on centroid similarity percentiles."""
     n_communities = max(membership) + 1
@@ -451,18 +464,18 @@ def label_community_llm(top_papers: list[dict]) -> dict:
     paper_lines = "\n".join(
         f"- {p['title']} — {p['first_finding']}" for p in top_papers
     )
+    papers_block = untrusted_block("Papers:\n" + paper_lines, label="paper list")
     prompt = f"""Name this cluster of related scientific papers.
 
-Papers:
-{paper_lines}
+{papers_block}
 
 Return ONLY valid JSON (no markdown fencing, no explanation):
 {{"name": "2-5 word cluster title", "description": "1-2 sentence description of the research theme"}}"""
 
-    result = subprocess.run(
-        [CLAUDE_BIN, "-p", "--model", "claude-sonnet-4-6"],
-        input=prompt, capture_output=True, text=True, timeout=60,
-    )
+    # Zero tools (claude_cli.ZERO_TOOL_ARGS). A missing binary is retried once
+    # inside run_zero_tools; a second miss raises, so no partial cluster files.
+    result = run_zero_tools(prompt, model="sonnet", timeout=60,
+                            extra_args=["--effort", "medium"])
 
     if result.returncode != 0:
         print(f"  WARNING: claude -p failed: {result.stderr[:200]}", file=sys.stderr)
@@ -751,6 +764,19 @@ def cmd_diagnose(args, names, matrix, emb):
     print(f"  Sizes: min={min(size_list)}, median={int(np.median(size_list))}, "
           f"max={max(size_list)}, mean={np.mean(size_list):.1f}", file=sys.stderr)
 
+    print("\n=== Communities (top-5 most central papers each) ===", file=sys.stderr)
+    for c_idx in range(n_communities):
+        c_nodes = [i for i, c in enumerate(membership) if c == c_idx]
+        if not c_nodes:
+            continue
+        subgraph = G.subgraph(c_nodes)
+        strength = subgraph.strength(weights='weight')
+        ranked = sorted(zip(strength, range(len(c_nodes))), reverse=True)
+        top5 = [names[c_nodes[r[1]]] for r in ranked[:5]]
+        print(f"\n  Community {c_idx} ({len(c_nodes)} papers):", file=sys.stderr)
+        for p in top5:
+            print(f"    {p}", file=sys.stderr)
+
     soft = compute_soft_membership(names, matrix, membership, percentile=args.percentile)
     membership_counts = defaultdict(int)
     for paper_communities in soft.values():
@@ -760,6 +786,25 @@ def cmd_diagnose(args, names, matrix, emb):
         count = membership_counts[n_topics]
         pct = 100 * count / len(names)
         print(f"  Papers in {n_topics} topic(s): {count} ({pct:.1f}%)", file=sys.stderr)
+
+    # Core vs total per community. A high total/core ratio is the "diffuse
+    # cluster" signal; it is driven by --percentile, not by --resolution.
+    core_sizes = defaultdict(int)
+    total_sizes = defaultdict(int)
+    for c in membership:
+        core_sizes[c] += 1
+    for paper_communities in soft.values():
+        for c in paper_communities:
+            total_sizes[c] += 1
+    ratios = sorted(((total_sizes[c] / core_sizes[c], c) for c in core_sizes), reverse=True)
+    print("\n=== Core vs total (top-5 total/core ratios) ===", file=sys.stderr)
+    for ratio, c in ratios[:5]:
+        print(f"  Community {c}: core {core_sizes[c]}, total {total_sizes[c]}, ratio {ratio:.2f}",
+              file=sys.stderr)
+
+    print("\n=== Bridge papers (top-20 by betweenness) ===", file=sys.stderr)
+    for name, b, bridged in find_bridge_papers(G, membership, top_n=20):
+        print(f"  {b:.4f}  {name}  (bridges: {bridged})", file=sys.stderr)
 
     elapsed = time.time() - t0
     print(f"\nElapsed: {elapsed:.1f}s", file=sys.stderr)
@@ -887,8 +932,9 @@ def main() -> int:
     common.add_argument("--k", type=int, default=15, help="k-NN neighbors (default: 15)")
     common.add_argument("--resolution", type=float, default=2.5,
                         help="Leiden resolution parameter (default: 2.5)")
-    common.add_argument("--percentile", type=float, default=80.0,
-                        help="Soft membership percentile threshold (default: 80)")
+    common.add_argument("--percentile", type=float, default=50.0,
+                        help="Soft membership percentile threshold (default: 50). "
+                             "LOWER tightens the related lists; higher loosens them.")
     common.add_argument("--min-community", type=int, default=3,
                         help="Merge communities smaller than N (default: 3)")
     common.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")

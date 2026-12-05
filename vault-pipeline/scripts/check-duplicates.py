@@ -26,10 +26,17 @@ Usage:
 Required env: VAULT_DIR.
 
 Canonical-pick scoring (see pick_canonical) is metadata-driven:
-PMID > PMCID-grade > full_text > integrated > word_count > filename length.
+PMID > full-text tier (fulltext_tier.py) > integrated > word_count > filename
+length. The full-text tier sits above word count so the ladder is monotonic:
+a verbose PDF copy can never evict a cleaner publisher-html or JATS copy.
 Filename length / file size are deliberately the *last* signal, so an
 Endnote re-download with a longer junk filename can't outrank a properly
 enriched canonical file.
+
+Run it twice in a nightly pipeline: once right after conversion, and again
+after PubMed/LLM enrichment. Papers that arrive as PDFs without a PMID get a
+noisy Docling-extracted title at first; only after enrichment cleans the title
+can a title match against an existing canonical copy succeed.
 """
 
 import os
@@ -37,6 +44,8 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
+
+from fulltext_tier import fulltext_tier
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 FRONTMATTER_RE = re.compile(r'^---\s*\n(.*?)\n---', re.DOTALL)
@@ -197,7 +206,11 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
     """Given a list of duplicate vault files, pick the best one to keep.
 
     Scoring tuple (sorted desc):
-      (pmid_present, pmcid_grade, full_text, integrated, word_count, filename_len)
+      (pmid_present, fulltext_tier, integrated, word_count, filename_len)
+
+    fulltext_tier: JATS/XML(3) > publisher-html(2) > PDF/text(1) > none(0).
+    It sits *above* word count so a verbose PDF/Docling copy can never evict
+    a cleaner publisher-html or JATS copy, and JATS still beats publisher-html.
 
     Returns (keep, delete_list, signal_summary).
     """
@@ -209,14 +222,11 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
                 pmid_ok = int(fm["pmid"]) > 0
             except (TypeError, ValueError):
                 pmid_ok = False
-        pmcid_grade = fm.get("enrichment_status") == "pmcid"
-        full_text = bool(fm.get("full_text"))
         integrated = bool(fm.get("integrated"))
         word_count = int(fm.get("body_word_count") or 0)
         return (
             int(pmid_ok),
-            int(pmcid_grade),
-            int(full_text),
+            fulltext_tier(fm),
             int(integrated),
             word_count,
             len(p.stem),
@@ -227,7 +237,7 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
     keep_p, keep_score = scored[0]
     losers = [p for p, _ in scored[1:]]
 
-    labels = ("pmid", "pmcid", "full_text", "integrated", "word_count", "filename_len")
+    labels = ("pmid", "fulltext_tier", "integrated", "word_count", "filename_len")
     runner_score = scored[1][1] if len(scored) > 1 else (0,) * len(labels)
     tie_break = "all-equal"
     for label, k, r in zip(labels, keep_score, runner_score):

@@ -10,7 +10,10 @@
 set -euo pipefail
 
 ENV_FILE="${ENV_FILE:-$HOME/.config/ai-literature-os.env}"
-[ -f "$ENV_FILE" ] && source "$ENV_FILE"
+# set -a: export every variable the env file assigns, so child processes
+# (the Python scripts) see VAULT_DIR, NAV_DIR, API keys and so on even when
+# the file uses plain VAR=value lines without `export`.
+if [ -f "$ENV_FILE" ]; then set -a; source "$ENV_FILE"; set +a; fi
 
 # PaperQA2 reaches Sonnet and Haiku via OpenRouter — no Anthropic-direct key
 # is required. Optional OPENROUTER_API_KEY_PAPERQA overrides OPENROUTER_API_KEY

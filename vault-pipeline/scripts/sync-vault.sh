@@ -9,18 +9,29 @@
 #
 #   sync-vault.sh                  # Normal run
 #   sync-vault.sh --dry-run        # Preview only
-#   sync-vault.sh --skip-integrate # Skip Claude-CLI steps (LLM enrichment + integration + summary)
+#   sync-vault.sh --skip-integrate # Skip Claude-CLI steps (LLM enrichment + integration)
 #   sync-vault.sh --skip-pqa       # Skip PaperQA2 index rebuild
 #
 # Required env: VAULT_DIR, OPENROUTER_API_KEY.
-# Optional env: ANTHROPIC_API_KEY (only if Claude-CLI integration steps run);
-#               OPENROUTER_API_KEY_PAPERQA (separate billing line for PaperQA2).
+# Optional env: OPENROUTER_API_KEY_PAPERQA (separate billing line for PaperQA2);
+#               CLAUDE_BIN (otherwise resolved by resolve-claude.sh / claude_cli.py);
+#               LEIDEN_RESOLUTION (default 8.0), SOFT_PERCENTILE (default 50).
+#
+# The Claude-CLI steps (enrich-llm.py, integrate-paper.sh, cluster labelling)
+# run `claude -p` with zero tools and find the claude binary on their own, so
+# they work under cron's minimal PATH. If the binary is missing, those steps
+# log a FATAL/ERROR line and the rest of the chain still runs.
+# The CLI must be logged in (`claude` once interactively) or have
+# ANTHROPIC_API_KEY in the env file.
 
 set -uo pipefail
 # (no -e: we want individual step failures to log and continue)
 
 ENV_FILE="${ENV_FILE:-$HOME/.config/ai-literature-os.env}"
-[ -f "$ENV_FILE" ] && source "$ENV_FILE"
+# set -a: export every variable the env file assigns, so child processes
+# (the Python scripts) see VAULT_DIR, NAV_DIR, API keys and so on even when
+# the file uses plain VAR=value lines without `export`.
+if [ -f "$ENV_FILE" ]; then set -a; source "$ENV_FILE"; set +a; fi
 
 : "${VAULT_DIR:?VAULT_DIR not set; configure in $ENV_FILE}"
 
@@ -35,8 +46,8 @@ ENRICH_PAPER="$SCRIPT_DIR/enrich-paper.py"
 ENRICH_LLM="$SCRIPT_DIR/enrich-llm.py"
 UPGRADE_STUBS="$SCRIPT_DIR/upgrade-stubs.py"
 UPGRADE_PREPRINTS="$SCRIPT_DIR/upgrade-preprints.py"
-GENERATE_SUMMARY="$SCRIPT_DIR/generate-summary.py"
 INTEGRATE_PAPER="$SCRIPT_DIR/integrate-paper.sh"
+ADD_PAPER="$SCRIPT_DIR/add-paper.py"
 GENERATE_INDEX="$SCRIPT_DIR/generate-index.py"
 CLUSTER_GRAPH="$SCRIPT_DIR/cluster-vault-graph.py"
 RELATE_PAPERS="$SCRIPT_DIR/relate-papers.sh"
@@ -96,10 +107,27 @@ if [[ "$*" != *"--dry-run"* ]]; then
     "$VENV_PYTHON" "$UPGRADE_PREPRINTS" --all --batch 5 >> "$LOGFILE" 2>&1
 fi
 
-# Step 1g: Optional deep-dive summary generator (Supabase-driven)
-if [[ "$*" != *"--dry-run"* && "$*" != *"--skip-integrate"* ]]; then
-    echo "--- Deep-dive summary generation ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$GENERATE_SUMMARY" --batch 3 >> "$LOGFILE" 2>&1
+# Step 1f': Retry JATS full text for abstract-only bioRxiv/medRxiv stubs.
+# A preprint whose JATS fetch failed at intake (bioRxiv rate-limits with 429s)
+# would otherwise stay abstract-only forever: upgrade-preprints.py only looks
+# for a published version, and upgrade-stubs.py needs a PMID. add-paper.py
+# --biorxiv upgrades an existing abstract-only stub in place. Up to 5 per run;
+# a stub with no JATS yet is skipped. 10.1101 and 10.64898 are the bioRxiv /
+# medRxiv DOI prefixes.
+if [[ "$*" != *"--dry-run"* ]]; then
+    echo "--- Retrying JATS for abstract-only preprints ---" >> "$LOGFILE"
+    STUB_DOIS=$(grep -l '^status: preprint' "$VAULT_DIR"/*.md 2>/dev/null \
+        | xargs -r grep -l '^enrichment_status: abstract-only' 2>/dev/null \
+        | xargs -r grep -h '^doi:' 2>/dev/null \
+        | sed 's/^doi:[[:space:]]*//; s/"//g' \
+        | grep -E '^10\.(1101|64898)/' | head -5)
+    if [[ -n "$STUB_DOIS" ]]; then
+        # shellcheck disable=SC2086
+        "$VENV_PYTHON" "$ADD_PAPER" --biorxiv $STUB_DOIS >> "$LOGFILE" 2>&1 \
+            || echo "  stub JATS retry: one or more failed (see above)" >> "$LOGFILE"
+    else
+        echo "  No abstract-only preprint stubs" >> "$LOGFILE"
+    fi
 fi
 
 # Step 1h: Per-paper LLM tagging (max 20/run)
@@ -108,11 +136,21 @@ if [[ "$*" != *"--dry-run"* && "$*" != *"--skip-integrate"* ]]; then
     "$INTEGRATE_PAPER" --batch 20 >> "$LOGFILE" 2>&1
 fi
 
-# Step 2: Re-index the vault collection
+# Step 2: Re-index the vault collection.
+# Always through the wrapper (a bare `qmd embed` falls back to a different
+# embedding model). `update` first, and `embed` only if it succeeded. Never a
+# forced re-embed (`embed -f` / `--force`) here: it is global, wipes every
+# collection's vectors and re-bills the whole index. Note that --collection does
+# not actually scope update or embed in the pinned QMD (upstream #558): both
+# process every collection with pending work.
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- QMD update + embed ---" >> "$LOGFILE"
-    "$QMD_WRAPPER" update >> "$LOGFILE" 2>&1
-    "$QMD_WRAPPER" embed --collection "${QMD_COLLECTION:-science}" >> "$LOGFILE" 2>&1
+    if "$QMD_WRAPPER" update >> "$LOGFILE" 2>&1; then
+        "$QMD_WRAPPER" embed --collection "${QMD_COLLECTION:-science}" >> "$LOGFILE" 2>&1 \
+            || echo "ERROR: qmd embed failed (exit $?); vectors are behind until the next successful run" >> "$LOGFILE"
+    else
+        echo "ERROR: qmd update failed (exit $?); embed skipped. New and changed papers are NOT searchable until this is fixed (see the error above)." >> "$LOGFILE"
+    fi
 fi
 
 # Step 2a: QMD storage health checks (non-fatal — the downstream chain still runs)
@@ -172,12 +210,16 @@ if [[ "$*" != *"--dry-run"* ]]; then
     "$RELATE_PAPERS" >> "$LOGFILE" 2>&1
 fi
 
-# Step 3: Regenerate topic clusters (graph community detection) and navigation index
+# Step 3: Regenerate topic clusters (graph community detection) and navigation index.
+# SOFT_PERCENTILE: LOWER tightens soft membership (each community's threshold is
+# the (100 - p)th percentile of its own members' similarity to the centroid).
+# 50 keeps related lists useful without letting diffuse clusters absorb the
+# vault; if total/core ratios in the _topic-*.md headers run above ~3, lower it.
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- Generating topic clusters (graph) ---" >> "$LOGFILE"
     "$VENV_PYTHON" "$CLUSTER_GRAPH" full-run \
         --resolution "${LEIDEN_RESOLUTION:-8.0}" \
-        --percentile "${SOFT_PERCENTILE:-60}" \
+        --percentile "${SOFT_PERCENTILE:-50}" \
         >> "$LOGFILE" 2>&1
     echo "--- Generating _index.md ---" >> "$LOGFILE"
     "$VENV_PYTHON" "$GENERATE_INDEX" >> "$LOGFILE" 2>&1

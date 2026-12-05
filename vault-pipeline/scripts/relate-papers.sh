@@ -27,7 +27,10 @@
 set -euo pipefail
 
 ENV_FILE="${ENV_FILE:-$HOME/.config/ai-literature-os.env}"
-[ -f "$ENV_FILE" ] && source "$ENV_FILE"
+# set -a: export every variable the env file assigns, so child processes
+# (the Python scripts) see VAULT_DIR, NAV_DIR, API keys and so on even when
+# the file uses plain VAR=value lines without `export`.
+if [ -f "$ENV_FILE" ]; then set -a; source "$ENV_FILE"; set +a; fi
 
 : "${VAULT_DIR:?VAULT_DIR not set; configure in $ENV_FILE}"
 : "${NAV_DIR:?NAV_DIR not set; configure in $ENV_FILE}"

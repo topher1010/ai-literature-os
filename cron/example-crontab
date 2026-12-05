@@ -11,6 +11,17 @@
 # `qmd embed --collection` is silently ignored upstream
 # (https://github.com/tobi/qmd/issues/558). Cron ordering is the only safety net.
 #
+# QMD RULES for every scheduled job:
+#   - Always go through vault-pipeline/scripts/qmd-openrouter.sh, never bare
+#     `qmd`. Bare `qmd embed` falls back to QMD's small local model, and the
+#     patched store.ts then refuses to mix dimensions (loud error), or an
+#     unpatched QMD silently wipes your vector table.
+#   - `update && embed`, in that order, in one parenthesised group so both
+#     commands' output reaches the log. A redirect on `embed` alone hides a
+#     failing `update`, which runs first.
+#   - Never `embed -f` / `--force` from cron: it is global (every collection)
+#     and re-bills the whole index.
+#
 # All times below assume your local timezone (whatever `date` reports).
 # Adjust as needed.
 
@@ -21,25 +32,49 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Vault pipeline — nightly sync
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Convert new sources, deduplicate, enrich, integrate, re-embed, relate,
-# cluster, re-index. Idempotent; safe to run nightly even if nothing changed.
+# Convert new sources, deduplicate (twice: before and after enrichment),
+# enrich, upgrade stubs and preprints, retry preprint JATS, integrate,
+# re-embed, relate, cluster, re-index. Idempotent; safe to run nightly even if
+# nothing changed. The Claude-CLI steps find the `claude` binary themselves
+# (resolve-claude.sh / claude_cli.py), so cron's minimal PATH is fine.
 # Logs: $LOG_DIR/sync-vault.log (defaults to /tmp/sync-vault.log)
-# 0 0 * * * $REPO/vault-pipeline/scripts/sync-vault.sh >> $HOME/.cache/sync-vault.log 2>&1
+# 0 0 * * * $REPO/vault-pipeline/scripts/sync-vault.sh >> $HOME/.cache/sync-vault-cron.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
 # (Optional) Other-collection re-embed — MUST run AFTER the vault sync
 # ─────────────────────────────────────────────────────────────────────────────
 # Uncomment and customize if you have a second QMD collection (e.g. a personal
 # Obsidian vault). It runs at 1 AM, after the midnight vault sync.
-# 0 1 * * * cd /path/to/your/other/collection && qmd update && qmd embed --collection brain >> $HOME/.cache/other-embed.log 2>&1
+# 0 1 * * * ( $REPO/vault-pipeline/scripts/qmd-openrouter.sh update && $REPO/vault-pipeline/scripts/qmd-openrouter.sh embed --collection brain ) >> $HOME/.cache/other-embed.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Vault librarian — Tue/Fri 4 AM health check
 # ─────────────────────────────────────────────────────────────────────────────
 # Writes a health report to your vault for review. The agent definition lives
-# in claude-code-agents/vault-librarian.md and runs via `claude -p` with a
-# small prompt. See agent file for the report path it expects.
-# 0 4 * * 2,5 $CLAUDE_BIN -p "run the vault-librarian agent" --output-format text >> $HOME/.cache/vault-librarian.log 2>&1
+# in claude-code-agents/vault-librarian.md. See the agent file for the report
+# path it expects.
+#
+# - CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: `claude -p` waits only 10 minutes
+#   (default 600000 ms) for background tasks, then terminates them. A librarian
+#   run that hands its checks to a background task routinely takes 9 to 11
+#   minutes, so roughly one run in three was killed before writing a report.
+#   30 minutes still stops a wedged run.
+# - DISABLE_AUTOUPDATER=1: a scheduled job should never trigger a CLI
+#   self-update (the binary disappears for a few seconds while it reinstalls).
+# - Scope its tools. An unattended agent that reads vault content should not
+#   hold more than it needs. `--allowedTools ""` is NOT a restriction (it only
+#   adds allow rules); `--tools` sets the actual tool list. See the "Unattended
+#   claude -p" notes in vault-pipeline/README.md.
+# 0 4 * * 2,5 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=1800000 $CLAUDE_BIN -p "run the vault-librarian agent" --output-format text < /dev/null >> $HOME/.cache/vault-librarian.log 2>&1
+
+# ─────────────────────────────────────────────────────────────────────────────
+# (Optional) Date-added sidecar repair, monthly
+# ─────────────────────────────────────────────────────────────────────────────
+# add-paper.py records an add date for every new paper in
+# $NAV_DIR/_added-dates.json. The backfill fills gaps (papers added by other
+# routes) from git history or file birth time. It never overwrites an entry.
+# Needs the env file loaded, so it runs through a login-free bash -c.
+# 30 3 1 * * bash -c 'set -a; . $HOME/.config/ai-literature-os.env; set +a; python3 $REPO/vault-pipeline/scripts/added-dates-backfill.py' >> $HOME/.cache/added-dates-backfill.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────
 # (Optional) Research digest — Sunday 4 AM
@@ -56,9 +91,15 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Notes on cron and the Claude CLI
 # ─────────────────────────────────────────────────────────────────────────────
 # - Cron has a minimal PATH and no shell rc files. Set PATH at the top of the
-#   crontab (above) and use absolute paths to binaries via env vars in .env
-#   ($CLAUDE_BIN, $REPO).
-# - Source $HOME/.config/ai-literature-os.env at the start of any wrapper
-#   script, OR set the env vars directly in the crontab above.
-# - If you use nvm-managed Node, set $CLAUDE_BIN to the absolute path of the
-#   `claude` binary inside the relevant nvm version directory.
+#   crontab (above) and use absolute paths ($REPO).
+# - The pipeline scripts source $HOME/.config/ai-literature-os.env themselves
+#   (override with ENV_FILE). Lines that call a tool directly, like the
+#   librarian line, need $CLAUDE_BIN set in the crontab itself.
+# - The vault-pipeline scripts resolve `claude` on their own: $CLAUDE_BIN if
+#   set, then PATH, then the newest ~/.nvm/versions/node/*/bin/claude, then
+#   ~/.local/bin/claude. So an `nvm install` of a newer Node does not strand
+#   them. They also export DISABLE_AUTOUPDATER=1 for their own calls and retry
+#   once if the binary vanishes mid-run (another Claude Code session updating
+#   the shared install).
+# - Cron output in /tmp is lost on reboot. Point LOG_DIR somewhere persistent
+#   if you want run history.

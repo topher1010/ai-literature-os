@@ -8,13 +8,20 @@ full_text_summary is null, finds the corresponding vault file (by PMID), checks
 that the vault has full text (enrichment_status=pmcid), generates a 1-page
 summary via Claude CLI, and writes it back to Supabase.
 
-Run via the cron pipeline, or manually:
+Not run by sync-vault.sh. The reference deployment retired the deep-summary
+queue from its nightly chain; run this by hand (or add it back to your own
+nightly script) if you use the deep-summary flow.
+
+The model call runs `claude -p` with zero tools (claude_cli.py): the prompt is
+untrusted paper text and only the summary text comes back.
+
+Run manually:
     python generate-summary.py              # Process all pending
     python generate-summary.py --batch 3    # Limit to N per run
     python generate-summary.py --dry-run    # Preview without changes
 
 Required env: VAULT_DIR, SUPABASE_URL, SUPABASE_ANON_KEY (or SUPABASE_SERVICE_KEY).
-Optional env: LOG_DIR (default /tmp), CLAUDE_BIN (default 'claude'),
+Optional env: LOG_DIR (default /tmp), CLAUDE_BIN (default: resolved by claude_cli.py),
               RESEARCHER_PROFILE (one-line description for the relevance section).
 
 If SUPABASE_URL is unset, this script exits cleanly — the rest of the pipeline
@@ -29,6 +36,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+from claude_cli import find_claude, run_zero_tools, untrusted_block
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -45,7 +54,6 @@ if not SUPABASE_URL or not SUPABASE_KEY:
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 LOG_DIR = Path(os.environ.get("LOG_DIR", "/tmp")).expanduser()
 LOG_FILE = LOG_DIR / "generate-summary.log"
-CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
 RESEARCHER_PROFILE = os.environ.get("RESEARCHER_PROFILE", "").strip()
 
 # Build the prompt. The "Relevance to Our Work" section only appears if a
@@ -79,8 +87,6 @@ Why does this matter for the field? What does it change about our understanding?
 What caveats should a reader keep in mind? What remains unresolved? (2-3 bullet points)
 {_RELEVANCE_BLOCK}
 ---
-Paper text follows:
-
 """
 
 
@@ -149,13 +155,12 @@ def generate_summary(vault_path, paper_text):
     if len(body) > 80000:
         body = body[:80000] + "\n\n[... truncated for length]"
 
-    prompt = SUMMARY_PROMPT + body
+    prompt = SUMMARY_PROMPT + untrusted_block(body, label="paper text")
 
     try:
-        result = subprocess.run(
-            [CLAUDE_BIN, "-p", prompt, "--model", "sonnet"],
-            capture_output=True, text=True, timeout=120,
-        )
+        # Zero tools; prompt on stdin (an 80 KB body is too close to the
+        # 128 KiB per-argument limit to pass as argv).
+        result = run_zero_tools(prompt, model="sonnet", timeout=120)
         if result.returncode != 0:
             log(f"  Claude CLI error (exit {result.returncode})")
             if result.stderr.strip():
@@ -170,7 +175,7 @@ def generate_summary(vault_path, paper_text):
         log(f"  Claude CLI timed out")
         return None
     except FileNotFoundError:
-        log(f"  Claude CLI not found at {CLAUDE_BIN}")
+        log(f"  Claude CLI not found (last tried: {find_claude()})")
         return None
 
 

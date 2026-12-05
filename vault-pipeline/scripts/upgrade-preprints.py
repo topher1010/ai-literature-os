@@ -399,6 +399,7 @@ def upgrade_preprint(filepath, dry_run=False):
         log(f"  [DRY RUN] Would upgrade to published status")
         return "upgraded"
 
+    old_doi = fm.get("doi")
     fm["pmid"] = new_pmid or fm.get("pmid")
     fm["pmcid"] = new_pmcid or fm.get("pmcid")
     fm["journal"] = new_journal
@@ -439,6 +440,16 @@ def upgrade_preprint(filepath, dry_run=False):
 
     filepath.write_text(write_frontmatter(fm, new_body), encoding="utf-8")
     log(f"  Upgraded to published status")
+
+    # Date-added sidecar: the preprint's entry was keyed by DOI; move it under
+    # the PMID, keeping the original add date and provenance. Telemetry only;
+    # never raises and never changes the result.
+    try:
+        import added_dates as _added_dates
+        _added_dates.rekey_added(old_doi, fm.get("pmid"), filepath.name,
+                                 new_doi=fm.get("doi"), log=log)
+    except Exception as e:
+        log(f"  added-dates: re-key skipped ({e})")
     return "upgraded"
 
 

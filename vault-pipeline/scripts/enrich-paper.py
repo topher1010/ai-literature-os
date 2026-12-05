@@ -351,6 +351,33 @@ def title_in_body(pubmed_title, body):
     return False
 
 
+def _author_surnames(names):
+    """Lowercased, accent-stripped surnames from a list of author-name strings.
+
+    Handles 'First M. Last' and 'Last, First' formats. Used to cross-check a
+    PubMed candidate's authors against the vault file's existing authors, so a
+    vocabulary-only title/body match can't bind a paper to an unrelated record
+    that merely shares generic title words (policy and guideline papers are
+    the usual victims).
+    """
+    import unicodedata
+    out = set()
+    for a in names or []:
+        a = str(a).strip()
+        if not a:
+            continue
+        head = a.split(",")[0].strip() if "," in a else a
+        if not head:
+            continue
+        last = head.split()[-1]
+        last = unicodedata.normalize("NFKD", last.lower())
+        last = "".join(c for c in last if not unicodedata.combining(c))
+        last = re.sub(r"[^a-z]", "", last)
+        if len(last) >= 3:
+            out.add(last)
+    return out
+
+
 def confirm_match(fm, art, strategy, body=""):
     """Verify a PubMed candidate is the correct paper.
 
@@ -360,6 +387,19 @@ def confirm_match(fm, art, strategy, body=""):
     pubmed_title = art.get("title", "")
     if not pubmed_title:
         return False
+
+    # Author cross-check (non-DOI strategies only; a DOI is a unique identifier
+    # and is exempt): if the vault file already lists authors, require at least
+    # one candidate surname to overlap. This blocks a vocabulary-only body match
+    # from binding an unrelated PubMed record that shares generic title words.
+    if strategy != "doi":
+        vault_surnames = _author_surnames(fm.get("authors") or [])
+        cand_surnames = _author_surnames(art.get("authors") or [])
+        if vault_surnames and cand_surnames and not (vault_surnames & cand_surnames):
+            log(f"  REJECTED [{strategy}]: no author overlap with vault frontmatter")
+            log(f"    vault authors:  {sorted(vault_surnames)[:4]}")
+            log(f"    pubmed authors: {sorted(cand_surnames)[:4]}")
+            return False
 
     body_hit = body and title_in_body(pubmed_title, body)
     vault_title = str(fm.get("title", ""))
@@ -700,6 +740,19 @@ def main():
                 fm, _ = parse_frontmatter(p.read_text(encoding="utf-8"))
                 # Skip preprint and in-review papers — handled by sibling scripts
                 if fm.get("status") in ("preprint", "in-review"):
+                    return False
+                # Closed-access / non-indexed papers. A paper that is fully
+                # integrated (LLM tags + key_findings written) and still has no
+                # PMID is, in practice, a record PubMed does not index at all.
+                # Retrying it re-stamps enrichment_status=failed every night,
+                # forever, and every stamp changes the file hash (re-embed cost).
+                # The check must sit here: the `not pmid` test below returns
+                # True before enrichment_status is ever read, so flipping the
+                # status by hand does not stop the retry. in-press papers are
+                # excluded: they legitimately gain a PMID on publication.
+                if (fm.get("integrated") and fm.get("key_findings")
+                        and not fm.get("pmid")
+                        and fm.get("status") != "in-press"):
                     return False
                 if not fm.get("pmid"):
                     return True

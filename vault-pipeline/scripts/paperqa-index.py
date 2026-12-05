@@ -26,7 +26,7 @@ Optional env:
     PQA_INDEX_DIR              — path to index dir (default: $NAV_DIR/paperqa-index).
     NAV_DIR                    — used to derive PQA_INDEX_DIR if unset.
     PQA_LLM                    — answer-synthesis model
-                                 (default: openrouter/anthropic/claude-sonnet-4.6).
+                                 (default: openrouter/anthropic/claude-sonnet-5.5).
     PQA_SUMMARY_LLM            — evidence-summary model
                                  (default: openrouter/anthropic/claude-haiku-4.5).
     PQA_EMBEDDING_MODEL        — embedding model
@@ -77,7 +77,7 @@ from paperqa.settings import ParsingSettings, MultimodalOptions  # noqa: E402
 
 
 SETTINGS = Settings(
-    llm=os.environ.get("PQA_LLM", "openrouter/anthropic/claude-sonnet-4.6"),
+    llm=os.environ.get("PQA_LLM", "openrouter/anthropic/claude-sonnet-5.5"),
     summary_llm=os.environ.get(
         "PQA_SUMMARY_LLM", "openrouter/anthropic/claude-haiku-4.5"
     ),

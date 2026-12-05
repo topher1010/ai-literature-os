@@ -69,12 +69,18 @@ from paperqa import Settings  # noqa: E402
 from paperqa.settings import MultimodalOptions, ParsingSettings  # noqa: E402
 
 # Register OpenRouter prices so litellm populates per-call response_cost,
-# which PaperQA2 aggregates into session.cost. OpenRouter dashboard is the
-# authoritative billing source — these prices are a local estimate and may
-# drift if OpenRouter adjusts pricing.
+# which PaperQA2 aggregates into session.cost. Register BOTH the
+# openrouter/... slug passed in and the anthropic/... form litellm normalizes
+# it to internally; with only one registered, cost lookup silently returns 0
+# and the run prints "Cost: $0.0000". If you change PQA_LLM or
+# PQA_SUMMARY_LLM, add both forms of the new model here. The OpenRouter
+# dashboard is the authoritative billing source; these prices are a local
+# estimate and may drift if OpenRouter adjusts pricing.
 _OR_PRICES = {
-    "openrouter/anthropic/claude-sonnet-4.6": (3e-6, 15e-6),
+    "openrouter/anthropic/claude-sonnet-5.5": (2e-6, 10e-6),
     "openrouter/anthropic/claude-haiku-4.5": (1e-6, 5e-6),
+    "anthropic/claude-sonnet-5.5": (2e-6, 10e-6),
+    "anthropic/claude-4.5-haiku-20251001": (1e-6, 5e-6),
 }
 litellm.register_model({
     name: {
@@ -87,7 +93,7 @@ litellm.register_model({
 })
 
 SETTINGS = Settings(
-    llm=os.environ.get("PQA_LLM", "openrouter/anthropic/claude-sonnet-4.6"),
+    llm=os.environ.get("PQA_LLM", "openrouter/anthropic/claude-sonnet-5.5"),
     summary_llm=os.environ.get(
         "PQA_SUMMARY_LLM", "openrouter/anthropic/claude-haiku-4.5"
     ),

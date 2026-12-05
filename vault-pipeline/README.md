@@ -4,33 +4,114 @@ Scripts that intake, enrich, and index papers in the vault, plus the QMD patches
 
 ```
 vault-pipeline/
-├── scripts/                  # ~17 Python and shell scripts
-│   ├── sync-vault.sh         # Top-level nightly orchestrator
-│   ├── add-paper.py          # PMID-first intake (RIS, PMID list, bioRxiv DOI)
-│   ├── convert-vault.py      # PDF/DOCX → markdown via Docling
-│   ├── check-duplicates.py   # PMID/DOI/title dedup
-│   ├── enrich-paper.py       # Tier 2: PubMed metadata
-│   ├── enrich-llm.py         # Tier 3: Claude Sonnet fallback
-│   ├── upgrade-stubs.py      # Re-check abstract-only papers for new PMC text
-│   ├── upgrade-preprints.py  # Check preprints for published versions
-│   ├── integrate-paper.sh    # LLM tagging (read-only, structured output)
-│   ├── generate-summary.py   # Deep-dive paper summaries
-│   ├── generate-index.py     # Rebuild _index.md
-│   ├── cluster-vault-graph.py # Leiden community detection + LLM labels
-│   ├── relate-papers.sh      # Cosine-similarity neighbor sidecar
-│   ├── paperqa-index.py      # PaperQA2 index update (body-sha256 tracked)
-│   ├── pqa-query.sh          # PaperQA2 query wrapper
-│   ├── qmd-openrouter.sh     # QMD wrapper that routes embeddings via OpenRouter
-│   └── parse-endnote.py      # Extract PMIDs from Endnote XML (one-off utility)
-├── qmd-patches/              # Patches against pinned QMD commit
-│   ├── README.md             # Which commit + how to apply
-│   ├── llm.ts.patched        # OpenRouter transport + loud-fail
-│   └── store.ts.patched      # vec0 UNIQUE constraint fix
-└── requirements.txt          # paperqa, docling, openai, anthropic, litellm
+├── scripts/
+│   ├── sync-vault.sh           # Top-level nightly orchestrator
+│   ├── add-paper.py            # PMID/DOI-first intake (PMIDs, DOIs, RIS, bioRxiv, --html)
+│   ├── convert-vault.py        # PDF/DOCX → markdown via Docling
+│   ├── check-duplicates.py     # PMID/DOI/title dedup; keeps the best full-text copy
+│   ├── enrich-paper.py         # Tier 2: PubMed metadata
+│   ├── enrich-llm.py           # Tier 3: Claude Sonnet fallback (zero tools)
+│   ├── upgrade-stubs.py        # Ratchet papers up the full-text ladder (PMC, Europe PMC)
+│   ├── upgrade-preprints.py    # Check preprints for published versions
+│   ├── integrate-paper.sh      # LLM tags + key findings (zero tools, structured output)
+│   ├── generate-index.py       # Rebuild _index.md
+│   ├── cluster-vault-graph.py  # Leiden community detection + LLM labels
+│   ├── relate-papers.sh        # Cosine-similarity neighbor sidecar
+│   ├── paperqa-index.py        # PaperQA2 index update (body-sha256 tracked)
+│   ├── pqa-query.sh / .py      # PaperQA2 query wrapper
+│   ├── qmd-openrouter.sh       # QMD wrapper that routes embeddings via OpenRouter
+│   ├── pubmed-helper.py        # PubMed E-utilities CLI used by the skills
+│   ├── extract-mhtml.py        # Full text from a browser-saved .mhtml page (manual)
+│   ├── extract-organism.py     # Organism facet sidecar from PubMed MeSH (on demand)
+│   ├── added-dates-backfill.py # Fill gaps in the date-added sidecar
+│   ├── parse-endnote.py        # Extract PMIDs from Endnote XML (one-off utility)
+│   ├── generate-summary.py     # Deep-dive summaries (optional; not in the nightly chain)
+│   │   # shared modules, imported or sourced by the scripts above:
+│   ├── fulltext_tier.py        # The full-text ladder, in one place
+│   ├── added_dates.py          # Date-added sidecar writer (never raises)
+│   ├── claude_cli.py           # Resolve `claude`, run it with zero tools (Python)
+│   ├── resolve-claude.sh       # Same, for shell scripts
+│   └── empty-mcp.json          # Empty MCP config used by the zero-tool flags
+├── qmd-patches/                # Patches against pinned QMD commit
+│   ├── README.md               # Which commit + how to apply
+│   ├── llm.ts.patched          # OpenRouter transport + loud-fail
+│   └── store.ts.patched        # vec0 UNIQUE fix, refuse-DROP guard, document upsert
+└── requirements.txt            # paperqa, docling, litellm, igraph, scikit-learn, bs4, ...
 ```
+
+Configuration comes from `~/.config/ai-literature-os.env` (override with `ENV_FILE`); see [`../.env.example`](../.env.example). The shell scripts load it with `set -a` so the Python scripts they start inherit every variable. To run a Python script by hand, load it the same way: `set -a; source ~/.config/ai-literature-os.env; set +a`. A bare `source` does not export plain `VAR=value` lines, and the script then exits with `VAULT_DIR not set`.
+
+## Nightly flow (`sync-vault.sh`)
+
+1. Convert new PDFs/DOCX from `$SOURCE_DIR`.
+2. Dedup pass 1, PubMed enrichment, LLM enrichment for stragglers, then **dedup pass 2**. PDFs without a PMID arrive with a noisy Docling title; only after enrichment cleans the title can a title match against an existing canonical copy succeed.
+3. `upgrade-stubs.py` (ratchet up the full-text ladder), `upgrade-preprints.py` (preprint → published), then a JATS retry for abstract-only bioRxiv/medRxiv stubs (bioRxiv rate-limits, so a JATS fetch that failed at intake gets up to 5 retries per night).
+4. LLM integration (tags + key findings).
+5. `qmd-openrouter.sh update`, and `embed` only if `update` succeeded; then QMD storage health checks (vec0 row parity, per-document chunk gaps).
+6. Neighbor sidecar, topic clusters (`--percentile 50`), `_index.md`, PaperQA2 index.
+
+Every step logs and continues on failure; one bad paper or one missing binary never stops the later steps.
+
+## Full-text ladder
+
+`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**:
+
+| Tier | `enrichment_status` | Source |
+|---|---|---|
+| 3 | `pmcid`, `epmc`, `biorxiv`, `user-supplied-xml`, `arxiv-preprint` | JATS/XML |
+| 2 | `publisher-html` | Publisher full-text HTML (`add-paper.py --html`) or a saved page (`extract-mhtml.py --into`). Manual only, never automated. |
+| 1 | `pubmed`, `llm`, ... with `full_text: true` | PDF / Docling text |
+| 0 | `abstract-only`, `failed` | No body |
+
+- **Europe PMC** is used for PMCID *discovery*: its link table sometimes knows a PMCID that PubMed's own record has not linked yet. The text is then fetched from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup. Do not query Europe PMC's `MED/<PMID>/fullTextXML`; that endpoint is keyed by PMCID and returns 404 for every PMID.
+- `upgrade-stubs.py` phase 1 upgrades `abstract-only` stubs, phase 2 replaces PDF text with longer PMC JATS, phase 3 re-checks `publisher-html` papers and replaces them with JATS whenever a real body appears (no length test: clean JATS can be shorter than verbose HTML).
+- `check-duplicates.py` ranks copies by full-text tier above word count, so a long PDF copy can never evict a cleaner publisher-html or JATS copy.
+
+## Intake details (`add-paper.py`)
+
+- Positional identifiers may be PMIDs, PubMed URLs, doi.org URLs or bare DOIs. DOIs are resolved to PMIDs via NCBI esearch. Anything else is skipped, because `efetch` silently answers PMID 10 for junk input.
+- Network calls retry timeouts, dropped connections, 429 and 5xx (2 s, then 6 s). A lookup that still fails is logged as `LOOKUP FAILED` and listed in the run summary; the paper is written abstract-only, and the nightly `upgrade-stubs.py` re-checks it. A failed lookup is never reported as "no full text".
+- `--biorxiv` on a DOI that is already in the vault as an abstract-only stub upgrades it in place instead of skipping.
+- `--html URL [--doi DOI] [--selector CSS]` ingests open publisher full text as `publisher-html`, behind a quality gate (at least 1,000 words, 2 headings, no paywall markers, at least 3x the existing body on upgrade). The default selector fits Springer Nature article pages. Needs `pandoc` and `beautifulsoup4`.
+- Exit code is non-zero when any import failed, so an importer calling it never records a failed import as done.
+- `--via LABEL` sets the provenance recorded in the date-added sidecar (default `manual`).
+
+For publishers that block scripted access but render in your browser, save the full-text page as `.mhtml` and run `extract-mhtml.py PAGE.mhtml --into NOTE.md` (`--dry-run` first). Check the page is the right paper before writing.
+
+## Sidecars in `$NAV_DIR`
+
+Derived data never goes into paper frontmatter: any frontmatter write changes the file hash and makes QMD re-embed the paper on the next sync. `$NAV_DIR` is outside `$VAULT_DIR` and is not indexed.
+
+| File | Written by | Contents |
+|---|---|---|
+| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper. Refuses to overwrite when the new file would be under half the old one (a broken vector store looks exactly like that). |
+| `_topic-*.md`, `_topic-cache.json` | `cluster-vault-graph.py` | Topic clusters (`Papers: N (core: X, related: Y)`; size a cluster by core) and the label cache. |
+| `_index.md` | `generate-index.py` | One-row-per-paper index. |
+| `_manifest.json` | `convert-vault.py` | Converted sources; `skip: true` blocks a source permanently. |
+| `_added-dates.json` | `add-paper.py`, `upgrade-preprints.py`, `added-dates-backfill.py` | `{pmid or "doi:<doi>": {pmid, doi, file, added, via, basis}}`. Never overwritten; writers lock `_added-dates.json.lock`. Keep `.lock` and `.tmp.*` out of git. |
+| `_organism-facet.json` | `extract-organism.py` (on demand) | Organism per paper (`human`, `mouse`, `rat`, ...; multi-valued) from raw PubMed MeSH check-tags, keyword fallback for unindexed papers. No LLM calls. |
+
+## Unattended `claude -p`
+
+Nightly LLM steps read untrusted text (paper bodies, titles) and only need JSON back, so they run with **zero tools**:
+
+```
+--tools "" --mcp-config empty-mcp.json --strict-mcp-config --permission-prompts none
+```
+
+`--allowedTools ""` is not a restriction: it only adds allow rules, so the empty form leaves the session with its full default tool set. `--tools ""` removes the built-in tools; MCP servers stay loaded unless you also pass an empty `--mcp-config` with `--strict-mcp-config`. Prompts also wrap the paper text in unguessable `EXTERNAL_UNTRUSTED_CONTENT` markers. In `integrate-paper.sh` the model's JSON reaches the frontmatter patcher through a temp file; splicing it into Python source (an earlier version did) lets a JSON string containing three quotes run code.
+
+`claude_cli.py` / `resolve-claude.sh` also find the binary under cron (`$CLAUDE_BIN`, `PATH`, newest nvm install, `~/.local/bin`), export `DISABLE_AUTOUPDATER=1`, and retry once if the binary disappears mid-run (another Claude Code session updating the shared npm install). These flags need a recent Claude Code CLI; check `claude --help`.
+
+## Tuning notes
+
+- **`--percentile` lower tightens.** Soft membership puts a paper in a community when it beats the (100 − p)th percentile of that community's own members. Default 50. If total/core ratios in the `_topic-*.md` headers run above about 3, lower it; at 40 and below the related lists nearly vanish. `--resolution` and `--k` change the hard partition and do not fix diffuse related lists.
+- **QMD:** always through `qmd-openrouter.sh`; `update && embed`; never a forced re-embed from cron. See [`../cron/README.md`](../cron/README.md).
+- **`enrich-paper.py`** skips preprints, in-review manuscripts, and papers that are already integrated (tags + key findings) yet have no PMID: those are records PubMed does not index, and retrying them re-stamped `failed` every night. In-press papers keep retrying, since they gain a PMID on publication. Non-DOI matches also require an author surname overlap with the note.
+- **PaperQA2 cost line:** register both the `openrouter/...` slug and the `anthropic/...` name litellm normalizes it to, or the printed cost reads `$0.0000`.
 
 ## How sanitization was done
 
-All shipped scripts read paths from env vars (`$VAULT_DIR`, `$NAV_DIR`, `$SOURCE_DIR`, `$LOG_DIR`, `$PQA_INDEX_DIR`, `$CLAUDE_BIN`) and have no hardcoded `~/Projects/…` paths, lab-specific filters, or original Supabase project IDs. The pre-commit hook in `.githooks/pre-commit` enforces this on every commit.
+All shipped scripts read paths from env vars (`$VAULT_DIR`, `$NAV_DIR`, `$SOURCE_DIR`, `$LOG_DIR`, `$PQA_INDEX_DIR`, `$CLAUDE_BIN`, `$ADDED_DATES_FILE`) and have no hardcoded `~/Projects/…` paths, lab-specific filters, or original Supabase project IDs. The pre-commit hook in `.githooks/pre-commit` enforces this on every commit.
 
 If you fork the repo and add scripts of your own, run `git config core.hooksPath .githooks` once so the hook checks your additions too.
