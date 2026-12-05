@@ -61,6 +61,10 @@ function loadPrompt(name) {
 const config = loadConfig();
 const GRANT_SEARCHES = config.searches;
 const KEYWORD_TIERS = config.keyword_tiers;
+// Ingest only new awards (type 1 in support year 1, or type 2 competing
+// renewals). A non-competing continuation is not a funding decision; with
+// this off, year 3 of a 5-year award shows up as if it were news. Default on.
+const NEW_AWARDS_ONLY = config.new_awards_only !== false;
 const USER_AGENT = process.env.DIGEST_USER_AGENT || 'ai-literature-os-digest/1.0';
 
 const SEEN_FILE = path.resolve(__dirname, '../data/seen-grants.json');
@@ -201,6 +205,43 @@ async function searchGrants(searchLabel, searchText, operator = 'and') {
   }
 }
 
+// NIH application type is the first digit of project_num ("5R01XX000001-03"):
+// 1 new, 2 competing renewal, 3 supplement, 5 non-competing continuation,
+// 7 change of grantee, 9 change of institute. Only 1 and 2 are new awards.
+// RePORTER's own is_new flag is true for any award notice in the fiscal year,
+// so it marks year-3-of-5 continuations "New"; do not use it.
+function applTypeFromProjectNum(projectNum) {
+  const m = String(projectNum || '').match(/^\s*(\d)/);
+  return m ? m[1] : null;
+}
+
+// Support year is the number after the hyphen ("5R01XX000001-03" -> 3,
+// "1R01XX000001-01A1" -> 1). Intramural projects (ZIA/ZIC) are coded type 1
+// every year with a rising support year, so type 1 alone is not enough.
+function supportYearFromProjectNum(projectNum) {
+  const m = String(projectNum || '').match(/-(\d{1,2})(?:[A-Z]\d*)?\s*$/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+// New award = type 1 in its first support year, or any type 2 competing renewal.
+function isNewAward(projectNum) {
+  const t = applTypeFromProjectNum(projectNum);
+  if (t === '2') return true;
+  if (t === '1') {
+    const y = supportYearFromProjectNum(projectNum);
+    return y === null || y === 1;
+  }
+  return false;
+}
+
+// Ingest policy: with new_awards_only (the default) a continuation is
+// observed and marked seen but never enters the digest, even if the pipeline
+// has never seen its core project before.
+function shouldIngest(grant, newAwardsOnly = NEW_AWARDS_ONLY) {
+  if (!grant) return false;
+  return newAwardsOnly ? grant.isNew === true : true;
+}
+
 function extractGrant(result, searchLabel) {
   const org = result.organization || {};
   const pis = result.principal_investigators || [];
@@ -216,11 +257,12 @@ function extractGrant(result, searchLabel) {
     orgState: org.org_state || '',
     mechanism: result.activity_code || '',
     projectNum: result.project_num || '',
+    applType: applTypeFromProjectNum(result.project_num),
     amount: result.award_amount || null,
     directCost: result.direct_cost_amt || null,
     indirectCost: result.indirect_cost_amt || null,
     fiscalYear: result.fiscal_year || null,
-    isNew: result.is_new || false,
+    isNew: isNewAward(result.project_num),
     startDate: result.project_start_date?.slice(0, 10) || '',
     endDate: result.project_end_date?.slice(0, 10) || '',
     awardDate: result.award_notice_date?.slice(0, 10) || '',
@@ -287,10 +329,14 @@ async function main() {
     allFound.push(grant);
   }
 
+  // Separate new vs. seen. Continuations are observed (and marked seen below)
+  // but never ingested when new_awards_only is on.
   const newGrants = [];
   const updatedGrants = [];
+  let skippedContinuations = 0;
 
   for (const grant of allFound) {
+    if (!shouldIngest(grant)) { skippedContinuations += 1; continue; }
     const seenFY = seen.grants.get(grant.id);
     if (seenFY === undefined) {
       newGrants.push(grant);
@@ -300,9 +346,10 @@ async function main() {
   }
 
   console.log(`\n── Summary ─────────────────────────`);
+  console.log(`Continuations skipped (not new awards): ${skippedContinuations}`);
   console.log(`New grants:     ${newGrants.length}`);
   console.log(`Updated (new FY): ${updatedGrants.length}`);
-  console.log(`Already seen:   ${allFound.length - newGrants.length - updatedGrants.length}`);
+  console.log(`Already seen:   ${allFound.length - skippedContinuations - newGrants.length - updatedGrants.length}`);
 
   const allNew = [...newGrants, ...updatedGrants];
   console.log(`\nNew + updated grants: ${allNew.length}`);
@@ -377,7 +424,10 @@ async function main() {
   });
 }
 
-module.exports = { GRANT_SCORING_PROMPT, GRANT_SUMMARY_PROMPT };
+module.exports = { GRANT_SCORING_PROMPT, GRANT_SUMMARY_PROMPT, applTypeFromProjectNum, supportYearFromProjectNum, isNewAward, shouldIngest };
+
+// Gated on require.main so other scripts (score-with-claude.js) can import the
+// prompts without triggering a live NIH Reporter poll.
 
 if (require.main === module) {
   main().catch(err => { console.error(err); process.exit(1); });

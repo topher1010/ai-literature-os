@@ -3,21 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Funding Radar — NIH Grants</title>
+  <title>Funding Radar: NIH Grants · Research Digest</title>
+  <meta name="description" content="NIH grants relevant to your research program, from NIH RePORTER, scored for relevance." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="/style.css?v=20261013a" />
 </head>
 <body>
 
-  <!-- Top navigation -->
+  <!-- Top navigation (shared across pages) -->
   <header class="site-header">
     <div class="header-bar">
       <a href="/" class="header-brand">Research Digest</a>
       <nav class="header-nav">
+        <a href="/">Curated picks</a>
+        <a href="/digest">Weekly digest</a>
         <a href="/grants" class="active">Grants</a>
-        <a href="/library">Saved</a>
+        <button class="admin-login-btn" id="admin-login-btn">Login</button>
       </nav>
     </div>
   </header>
@@ -25,7 +28,7 @@
   <!-- Hero -->
   <section class="hero">
     <h1 class="hero-subtitle">Funding Radar</h1>
-    <p class="hero-description">NIH grants relevant to your research</p>
+    <p class="hero-description">NIH grants relevant to your research program</p>
     <div class="hero-stats" id="meta"></div>
   </section>
 
@@ -65,6 +68,23 @@
     Research Digest &middot; Data from <a href="https://reporter.nih.gov" target="_blank" rel="noopener">NIH RePORTER</a>
   </footer>
 
-  <script src="grants.js"></script>
+
+  <!-- Login modal (shared markup; wired by lib/admin.js) -->
+  <div id="login-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3>Admin Login</h3>
+      <form id="login-form">
+        <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" />
+        <div class="modal-actions">
+          <button type="button" class="bar-btn secondary" id="login-cancel">Cancel</button>
+          <button type="submit" class="bar-btn primary">Login</button>
+        </div>
+        <p id="login-error" class="login-error hidden">Invalid password</p>
+      </form>
+    </div>
+  </div>
+
+  <script src="/lib/admin.js?v=20261013a"></script>
+  <script src="/grants.js?v=20261013a"></script>
 </body>
 </html>

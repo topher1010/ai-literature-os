@@ -2,7 +2,10 @@
   "name": "ai-literature-os-digest-frontend",
   "private": true,
   "description": "Static frontend + Vercel API routes for the research digest. No build step.",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
-    "test": "node --test api/_lib/*.test.js lib/*.test.js"
+    "test": "node --test api/_lib/*.test.js api/*.test.js lib/*.test.js"
   }
 }

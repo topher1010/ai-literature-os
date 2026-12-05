@@ -57,7 +57,8 @@ test('handles non-string input gracefully', () => {
 test('preserves plain text including punctuation', () => {
   // Important: the sanitizer must not eat ordinary `<` or `>` symbols when they
   // aren't part of a tag (e.g. in a math expression).
-  assert.equal(sanitize('5 < 6 and 7 > 3'), '5 < 6 and 7 > 3');
+  // A bare '<' is escaped (renders identically); '>' is harmless and kept.
+  assert.equal(sanitize('5 < 6 and 7 > 3'), '5 &lt; 6 and 7 > 3');
 });
 
 test('preserves already-escaped entities', () => {
@@ -78,15 +79,41 @@ test('nested tag-injection trick: <scr<script>ipt> does not reconstitute', () =>
 });
 
 test('handles realistic full_text_summary shape', () => {
-  // Mirrors what the pipeline's renderSummaryHtml() produces.
+  // Mirrors the HTML shape stored in full_text_summary (h4 / ul / li / p).
   const realistic = [
     '<h4>Key Findings</h4>',
     '<ul>',
-    '<li>The intervention significantly increased the measured outcome (p<0.001).</li>',
-    '<li>The effect depends on signaling through the relevant pathway.</li>',
+    '<li>Drought stress induces abscisic acid signalling in guard cells.</li>',
+    '<li>The response depends on SnRK2 kinase signalling.</li>',
     '</ul>',
     '<h4>Methods</h4>',
-    '<p>Controlled comparison across two conditions; sample size N=24.</p>',
+    '<p>Seedlings grown under water deficit for 7 days.</p>',
   ].join('\n');
+  // Should be unchanged — every tag is on the allowlist, no attributes.
   assert.equal(sanitize(realistic), realistic);
 });
+
+test('reassembly through nesting does not survive: <<img>img …> is stripped to nothing', () => {
+  assert.equal(sanitize('<<img>img src=x onerror=alert(1)>'), '&lt;img src=x onerror=alert(1)>');
+  assert.equal(sanitize('<<<script>script>script>alert(1)</script>'), '&lt;&lt;script>script>alert(1)');
+  assert.equal(sanitize('<p><<img>img src=x onerror=alert(1)></p>'), '<p>&lt;img src=x onerror=alert(1)></p>');
+  assert.equal(sanitize('<<p>img src=x onerror=alert(1)>'), '&lt;<p>img src=x onerror=alert(1)>');
+});
+
+test('unfinished opening tag cannot be completed by surrounding markup (Codex SEC-01)', () => {
+  const payload = '<img src=x onerror=window.sanitizerpoc=1 ';
+  const out = sanitize(payload);
+  assert.equal(out, '&lt;img src=x onerror=window.sanitizerpoc=1 ');
+  assert.ok(!/<[a-zA-Z!\/?]/.test(out.replace(/<\/?(h4|p|ul|li)>/g, '')), 'no raw tag opener may survive');
+  assert.equal(sanitize('<p>ok</p><img src=x onerror=alert(1)'), '<p>ok</p>&lt;img src=x onerror=alert(1)');
+  assert.equal(sanitize('<!-- unfinished comment <p>x</p>'), '&lt;!-- unfinished comment <p>x</p>');
+});
+
+test('output never contains a < outside an allowlisted tag (property check)', () => {
+  const inputs = ['<a href=x>', '<', '<<', '<<<', 'a<b<c', '<p<p>', '<img', '<p title="a>b">x</p>', '</', '<!', '<?php', '<\u0000script>'];
+  for (const i of inputs) {
+    const residue = sanitize(i).replace(/<\/?(h4|p|ul|li)>/g, '');
+    assert.ok(!residue.includes('<'), 'residual < in output for ' + JSON.stringify(i) + ': ' + sanitize(i));
+  }
+});
+

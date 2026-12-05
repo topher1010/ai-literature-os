@@ -1,6 +1,50 @@
 {
   "rewrites": [
-    { "source": "/grants", "destination": "/grants.html" },
-    { "source": "/library", "destination": "/library.html" }
+    {
+      "source": "/digest",
+      "destination": "/digest.html"
+    },
+    {
+      "source": "/grants",
+      "destination": "/grants.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/library",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/library.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/digest.html",
+      "destination": "/digest",
+      "permanent": true
+    },
+    {
+      "source": "/grants.html",
+      "destination": "/grants",
+      "permanent": true
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)\\.(js|css)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
   ]
 }

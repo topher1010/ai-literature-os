@@ -60,3 +60,30 @@ test('eqFilter produces a URL-encoded eq. clause', () => {
   assert.equal(eqFilter('paper_id', 'a/b'), 'paper_id=eq.a%2Fb');
   assert.equal(eqFilter('paper_id', 'has space'), 'paper_id=eq.has%20space');
 });
+
+const { ilikeFilter, likeLiteral, orFilter } = require('./supabase');
+
+test('likeLiteral escapes LIKE metacharacters only', () => {
+  assert.equal(likeLiteral('10.1002/abc_123'), '10.1002/abc\\_123');
+  assert.equal(likeLiteral('100%'), '100\\%');
+  assert.equal(likeLiteral('a\\b'), 'a\\\\b');
+  assert.equal(likeLiteral('10.1101/2026.01.01.123456'), '10.1101/2026.01.01.123456');
+});
+
+test('ilikeFilter URL-encodes the pattern and keeps the * wildcard', () => {
+  assert.equal(ilikeFilter('doi', '*10.1101/x'), 'doi=ilike.*10.1101%2Fx');
+  assert.equal(ilikeFilter('doi', '*a\\_b'), 'doi=ilike.*a%5C_b');
+});
+
+test('orFilter wraps quoted clauses in an encoded or=() group', () => {
+  const out = orFilter(['paper_id.eq."a"', 'pmid.eq."1"']);
+  assert.equal(out, 'or=(paper_id.eq.%22a%22%2Cpmid.eq.%221%22)');
+});
+
+test('quoteId escapes backslashes before quotes (no early termination)', () => {
+  assert.equal(quoteId('a\\"b'), '"a\\\\\\"b"');
+  assert.equal(quoteId('back\\slash'), '"back\\\\slash"');
+  // A trailing backslash can no longer neutralize the closing quote.
+  assert.equal(quoteId('x\\'), '"x\\\\"');
+});
+

@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * score-papers.js — Embedding + ranking; prompt formatting helpers.
+ * score-papers.js — Embedding + ranking; prompt and selection helpers.
  *
  * Handles the embedding + vector-similarity ranking step. LLM scoring and
  * summary generation are done by score-with-claude.js, which spawns Claude
- * subprocess calls for each batch. The prompts themselves live in plain
- * text files under ../prompts/ so users can edit them without touching code.
+ * subprocess calls for each batch.
+ *
+ * The paper SCORING_PROMPT is rendered from config/topics.json by topics.js
+ * (one snapshot per run, see topics.loadForRun). The summary prompt lives in
+ * a plain text file under ../prompts/ so it can be edited without code.
  *
  * Module exports:
- *   embedAndRank, applyScores, selectPapers, applySummaries,
+ *   embedAndRank, applyScores, selectPapers, relevanceLabel, applySummaries,
  *   formatScoringBatch, formatSummaryBatch,
- *   CONFIG, SCORING_PROMPT, SUMMARY_PROMPT
+ *   CONFIG, SCORING_PROMPT, SUMMARY_PROMPT, TOPICS
  *
  * CLI (embedding only):
  *   node score-papers.js <papers.json>
@@ -18,7 +21,7 @@
  * Required env: OPENROUTER_API_KEY.
  * Required files:
  *   ../embeddings/profile.json    (build via build-profile.js)
- *   ../prompts/scoring-prompt.txt (copy from .example.txt and edit)
+ *   ../config/topics.json         (copy from topics.example.json and edit)
  *   ../prompts/summary-prompt.txt (copy from .example.txt and edit)
  */
 
@@ -37,20 +40,28 @@ const EMBED_MODEL  = process.env.DIGEST_EMBED_MODEL || 'google/gemini-embedding-
 
 const CONFIG = {
   embedBatchSize:   20,    // papers per embedding API call
-  topByEmbedding:  500,    // max papers passed to LLM after embedding pre-filter
+  topByEmbedding:  500,    // max papers passed to the LLM after the embedding pre-filter
   scoringBatchSize: 15,    // papers per Claude scoring call
   summaryBatchSize: 10,    // papers per summary call
+  // Minimum LLM relevance to store. The site shows rows at 4.5 and above
+  // expanded and the rest of the stored rows behind an expander.
   relevanceThreshold: parseFloat(process.env.DIGEST_RELEVANCE_THRESHOLD || '3.0'),
-  wildcardThreshold:  parseFloat(process.env.DIGEST_WILDCARD_THRESHOLD  || '2.5'),
-  wildcardSurprise:   parseFloat(process.env.DIGEST_WILDCARD_SURPRISE   || '7.5'),
-  wildcardSlots:    parseInt(process.env.DIGEST_WILDCARD_SLOTS || '10', 10),
+  // The surprise-driven "wildcard" path was removed in October 2026: it fired
+  // twice in about 1,700 stored papers. combinedWeight is kept so
+  // sonnetCombined is still stored for digest-stats.js, but ranking and
+  // selection use relevance alone (on the live data relevance alone predicted
+  // saves best: AUC 0.87, combined 0.86, surprise alone 0.65).
   combinedWeight: { relevance: 0.7, surprise: 0.3 },
 };
 
-// ── Load prompts from text files ──────────────────────────────────────────────
-// The user's research-specific scoring + summary prompts live in plain text
-// files so they can be edited without touching this script. The repo ships
-// .example.txt versions; users copy to .txt (gitignored) and edit.
+// ── Prompts ───────────────────────────────────────────────────────────────────
+// SCORING_PROMPT is rendered from config/topics.json. loadForRun() takes one
+// snapshot per run ($DIGEST_RUN_DIR/topics.json) so poll-journals and
+// score-with-claude score under the same configuration. A bad file throws
+// here, which is the intended fail-closed behaviour.
+//
+// The summary prompt lives in a plain text file. The repo ships an
+// .example.txt version; copy it to .txt (gitignored) and edit.
 
 function loadPrompt(name) {
   const userPath    = path.join(PROMPTS_DIR, `${name}.txt`);
@@ -68,7 +79,9 @@ function loadPrompt(name) {
   );
 }
 
-const SCORING_PROMPT = loadPrompt('scoring-prompt');
+const topicsMod = require('./topics');
+const TOPICS = topicsMod.loadForRun();
+const SCORING_PROMPT = topicsMod.buildScoringPrompt(TOPICS);
 const SUMMARY_PROMPT = loadPrompt('summary-prompt');
 
 // ── HTTP helpers ──────────────────────────────────────────────────────────────
@@ -250,36 +263,38 @@ function applyScores(papers, scores) {
   });
 }
 
-// ── selectPapers: threshold + wildcard selection ──────────────────────────────
+// ── selectPapers: relevance threshold, relevance-first ordering ──────────────
+
+function relevanceLabel(rel) {
+  if (rel >= 6.0) return 'high';
+  if (rel >= 4.5) return 'medium';
+  return 'low';
+}
 
 function selectPapers(scored, log = console.log) {
   log('\nSelecting papers...');
 
-  const mainSelected = scored.filter(p => p.sonnetRelevance >= CONFIG.relevanceThreshold);
-  const wildcardPool = scored.filter(p =>
-    p.sonnetRelevance >= CONFIG.wildcardThreshold &&
-    p.sonnetRelevance <  CONFIG.relevanceThreshold &&
-    p.sonnetSurprise  >= CONFIG.wildcardSurprise
-  ).sort((a, b) => b.sonnetSurprise - a.sonnetSurprise);
-  const wildcards = wildcardPool.slice(0, CONFIG.wildcardSlots);
+  const selected = scored.filter(p =>
+    typeof p.sonnetRelevance === 'number' &&
+    Number.isFinite(p.sonnetRelevance) &&
+    p.sonnetRelevance >= CONFIG.relevanceThreshold
+  );
 
-  log(`  Main (relevance >= ${CONFIG.relevanceThreshold}): ${mainSelected.length}`);
-  log(`  Wild cards: ${wildcards.length} (of ${wildcardPool.length} eligible)`);
+  log(`  Selected (relevance >= ${CONFIG.relevanceThreshold}): ${selected.length}`);
 
-  const selected = [...mainSelected, ...wildcards];
-  selected.sort((a, b) => (b.sonnetCombined || 0) - (a.sonnetCombined || 0));
-
-  for (const p of wildcards) p.isWildcard = true;
+  selected.sort((a, b) =>
+    (b.sonnetRelevance - a.sonnetRelevance) ||
+    ((b.sonnetCombined || 0) - (a.sonnetCombined || 0)) ||
+    String(a.id).localeCompare(String(b.id))
+  );
 
   for (const p of selected) {
-    const c = p.sonnetCombined || 0;
-    if (c >= 6.0)      p.relevance = 'high';
-    else if (c >= 4.5) p.relevance = 'medium';
-    else               p.relevance = 'low';
-    p.relevanceScore = p.sonnetCombined || p.relevanceScore;
+    p.isWildcard = false;
+    p.relevance = relevanceLabel(p.sonnetRelevance);
+    p.relevanceScore = p.sonnetRelevance;
   }
 
-  return { selected, mainCount: mainSelected.length, wildcardCount: wildcards.length };
+  return { selected, mainCount: selected.length, wildcardCount: 0 };
 }
 
 function applySummaries(papers, summaries) {
@@ -318,10 +333,12 @@ module.exports = {
   embedAndRank,
   applyScores,
   selectPapers,
+  relevanceLabel,
   applySummaries,
   formatScoringBatch,
   formatSummaryBatch,
   CONFIG,
   SCORING_PROMPT,
   SUMMARY_PROMPT,
+  TOPICS,
 };

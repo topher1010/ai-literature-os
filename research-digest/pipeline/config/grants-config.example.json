@@ -1,5 +1,8 @@
 {
-  "_comment": "Copy this file to grants-config.json and edit for your field. Search queries hit NIH Reporter; the API only supports AND/OR across all space-separated terms (no inline boolean), so split compound concepts into separate searches. Keyword tiers feed the lightweight pre-filter; full LLM scoring runs separately.",
+  "_comment": "Copy this file to grants-config.json and edit for your field. Search queries hit NIH Reporter; the API only supports AND/OR across all space-separated terms (no inline boolean), so split compound concepts into separate searches. The search labels become the topic filter buttons on the grants page. Keyword tiers feed the lightweight pre-filter; full LLM scoring runs separately.",
+
+  "_new_awards_only_notes": "true (default): only new awards enter the digest (application type 1 in support year 1, or type 2 competing renewals). Non-competing continuations are observed and marked seen but skipped, so year 3 of a 5-year grant is not shown as news. Set false to ingest every active grant.",
+  "new_awards_only": true,
 
   "searches": [
     { "label": "Your primary protein/topic",
@@ -20,9 +23,9 @@
       "your-core-research-area-phrase"
     ],
     "medium": [
-      "obesity", "diabetes", "metabolism", "metabolic",
-      "aging", "lifespan", "longevity",
-      "your-broader-related-topic"
+      "your-broader-related-topic-1",
+      "your-broader-related-topic-2",
+      "your-model-organism"
     ]
   }
 }

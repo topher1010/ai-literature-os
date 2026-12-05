@@ -1,20 +1,36 @@
-/* ── Paper Queue — library.js ── */
+/* ── Curated picks — library.js (home page, /) ──
+ *
+ * Public view of the saved library (public_papers view, anon key), newest
+ * first, grouped by the month a paper was saved. Default window: the last
+ * 90 days, with "Show older" paging below it. Vault badges are public (from
+ * the view); the admin "Pending vault" filter uses /api/library-state.
+ */
+
+// Old root links to a week (`/#batch-2026-10-11`) belong to the digest now.
+if (location.hash && location.hash.startsWith('#batch-')) {
+  location.replace('/digest' + location.hash);
+}
 
 const SUPABASE_URL = 'YOUR_SUPABASE_URL';
 const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
 
-// Status sets
-const QUEUE_STATUSES = new Set(['selected', 'summary_pending', 'summary_ready']);
-const HIDDEN_STATUSES = new Set(['vaulted', 'done']);
+const WINDOW_KEY = 'library.windowDays';
+const DEFAULT_WINDOW_DAYS = 90;
+const OLDER_PAGE = 50;
+const PAGE_SIZE = 1000;
 
-let allPapers = [];
+let windowDays = DEFAULT_WINDOW_DAYS;
+let recentPapers = [];     // selected_date within the window
+let olderPapers = [];      // appended by "Show older"
+let olderOffset = 0;
+let olderExhausted = false;
+let olderLoading = false;
+
 let isAdmin = false;
-let showAll = false;
-
-// ── Auth ─────────────────────────────────────────────────────
-function checkAuth() {
-  return document.cookie.split(';').some(c => c.trim().startsWith('digest-admin='));
-}
+let libraryState = null;       // { rows, map, pendingCount } or null
+let libraryStateFailed = false;
+let pendingOnly = false;       // admin "Pending vault" filter
+let allForPending = null;      // every public_papers row, loaded lazily for the pending view
 
 // ── Helpers ──────────────────────────────────────────────────
 function esc(str) {
@@ -31,337 +47,354 @@ function paperId(p) {
 
 function formatDate(iso) {
   if (!iso) return '';
-  return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  const d = iso.length === 10 ? new Date(iso + 'T00:00:00') : new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function truncate(str, max) {
-  if (!str) return '';
-  return str.length > max ? str.slice(0, max) + '…' : str;
+function monthKey(iso) {
+  if (!iso) return 'earlier';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return 'earlier';
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+
+function monthLabel(key) {
+  if (key === 'earlier') return 'Earlier';
+  const [y, m] = key.split('-').map(Number);
+  return 'Saved ' + new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+function formatAuthors(authors) {
+  const list = Array.isArray(authors)
+    ? authors
+    : (typeof authors === 'string' && authors ? authors.split(/,\s*/) : []);
+  if (list.length === 0) return '';
+  if (list.length <= 4) return list.join(', ');
+  return list.slice(0, 3).join(', ') + ', …, ' + list[list.length - 1] +
+         ' · ' + list.length + ' authors';
+}
+
+// The pipeline wrote every why_it_matters with a fixed "Why this matters to
+// you:" lead-in. Rendered as a lab-facing label; the stored text is untouched.
+function renderWhy(text) {
+  const m = String(text).match(/^\s*why this matters to you\s*:?\s*/i);
+  const body = m ? String(text).slice(m[0].length) : String(text);
+  return '<strong>Relevance to the lab:</strong> ' + esc(body);
+}
+
+function readWindowDays() {
+  try {
+    const v = parseInt(localStorage.getItem(WINDOW_KEY), 10);
+    if (Number.isFinite(v) && v > 0) return v;
+    localStorage.setItem(WINDOW_KEY, String(DEFAULT_WINDOW_DAYS));
+  } catch { /* storage unavailable */ }
+  return DEFAULT_WINDOW_DAYS;
+}
+
+// Local midnight `windowDays` ago, recomputed on every visit.
+function windowCutoff() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - windowDays);
+  return d;
 }
 
 // ── Load ─────────────────────────────────────────────────────
-async function loadPapers() {
-  const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/papers?select=*&order=selected_date.desc`,
-    { headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` } }
-  );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  allPapers = await res.json();
-  renderAll();
+async function fetchRows(query, from, to) {
+  const res = await fetch(SUPABASE_URL + '/rest/v1/public_papers?' + query, {
+    headers: {
+      'apikey': SUPABASE_ANON_KEY,
+      'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+      'Range-Unit': 'items',
+      'Range': from + '-' + to
+    }
+  });
+  if (res.status === 416) return [];
+  if (!res.ok) throw new Error('public_papers request failed: ' + res.status);
+  return res.json();
+}
+
+async function fetchAll(query) {
+  const rows = [];
+  for (let page = 0; page < 20; page++) {
+    const from = rows.length;
+    const batch = await fetchRows(query, from, from + PAGE_SIZE - 1);
+    if (!batch.length) break;
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+const ORDER = '&order=selected_date.desc.nullslast,paper_id.asc';
+
+async function loadRecent() {
+  const iso = windowCutoff().toISOString();
+  return fetchAll('select=*&selected_date=gte.' + encodeURIComponent(iso) + ORDER);
+}
+
+async function loadOlderPage() {
+  const iso = windowCutoff().toISOString();
+  const query = 'select=*&or=' +
+    encodeURIComponent('(selected_date.lt.' + iso + ',selected_date.is.null)') + ORDER;
+  return fetchRows(query, olderOffset, olderOffset + OLDER_PAGE - 1);
+}
+
+async function loadAllForPending() {
+  if (!allForPending) allForPending = await fetchAll('select=*' + ORDER);
+  return allForPending;
+}
+
+// ── Vault state (admin) ──────────────────────────────────────
+function stateRowFor(p) {
+  if (!libraryState) return null;
+  return DigestAdmin.lookupState(libraryState, p);
+}
+
+function isPending(p) {
+  if (p.vault_imported !== undefined && p.vault_imported !== null) return !p.vault_imported;
+  const row = stateRowFor(p);
+  return row ? !row.vault_imported : false;
 }
 
 // ── Render ───────────────────────────────────────────────────
 function visiblePapers() {
-  if (showAll) return allPapers;
-  return allPapers.filter(p => QUEUE_STATUSES.has(p.status || 'selected'));
+  if (pendingOnly && allForPending) return allForPending.filter(isPending);
+  return recentPapers.concat(olderPapers);
+}
+
+function renderMeta() {
+  const el = document.getElementById('meta');
+  const chips = [];
+  if (pendingOnly) {
+    const n = libraryState ? libraryState.pendingCount : null;
+    chips.push(n == null ? 'Pending vault' : n + ' pending vault');
+  } else {
+    chips.push(recentPapers.length + ' saved in the last ' + windowDays + ' days');
+    if (olderPapers.length) chips.push('+ ' + olderPapers.length + ' older');
+  }
+  el.innerHTML = chips.map(c => '<span class="stat-chip">' + esc(c) + '</span>').join('');
+
+  const pc = document.getElementById('pending-count');
+  if (pc) {
+    if (libraryStateFailed) pc.textContent = '(state unavailable)';
+    else if (libraryState) pc.textContent = '(' + libraryState.pendingCount + ')';
+    else pc.textContent = '';
+  }
 }
 
 function renderAll() {
+  const container = document.getElementById('papers');
   const papers = visiblePapers();
-  const queueCount = allPapers.filter(p => QUEUE_STATUSES.has(p.status || 'selected')).length;
+  renderMeta();
 
-  document.getElementById('meta').innerHTML =
-    `<strong>${allPapers.length}</strong> total`;
-  document.getElementById('queue-count').textContent =
-    `${queueCount} paper${queueCount !== 1 ? 's' : ''} in queue`;
+  const olderWrap = document.getElementById('show-older-wrap');
+  olderWrap.classList.toggle('hidden', pendingOnly);
+  updateOlderButton();
 
   if (papers.length === 0) {
-    document.getElementById('papers').innerHTML =
-      `<div class="empty-state">
-        ${showAll
-          ? 'No papers saved yet. Select papers from the <a href="/">digest</a>.'
-          : 'Queue is empty — all papers have been processed. <label style="color:var(--accent);cursor:pointer"><input type="checkbox" id="show-all-toggle-2"> Show all papers</label>'}
-      </div>`;
-    const t2 = document.getElementById('show-all-toggle-2');
-    if (t2) t2.addEventListener('change', () => {
-      showAll = t2.checked;
-      document.getElementById('show-all-toggle').checked = showAll;
-      renderAll();
-    });
+    let msg;
+    if (pendingOnly) {
+      msg = libraryStateFailed
+        ? 'Library state is unavailable, so pending papers cannot be shown.'
+        : 'Nothing pending — every saved paper is in the vault.';
+    } else if (olderExhausted) {
+      msg = 'No papers saved yet. Pick papers from the <a href="/digest">weekly digest</a>.';
+    } else {
+      msg = 'Nothing saved in the last ' + windowDays + ' days.';
+    }
+    container.innerHTML = '<div class="empty-state">' + msg + '</div>';
     return;
   }
 
-  document.getElementById('papers').innerHTML = papers.map(p => renderCard(p)).join('');
-  attachCardEvents();
+  // Group by month saved, newest first (rows arrive sorted that way).
+  const groups = [];
+  const index = {};
+  for (const p of papers) {
+    const key = monthKey(p.selected_date);
+    if (!(key in index)) {
+      index[key] = groups.length;
+      groups.push({ key, papers: [] });
+    }
+    groups[index[key]].papers.push(p);
+  }
+
+  container.innerHTML = groups.map(g =>
+    '<div class="batch-header" id="month-' + esc(g.key) + '">' +
+      '<div class="batch-info">' +
+        '<h2 class="batch-title">' + esc(monthLabel(g.key)) + '</h2>' +
+        '<span class="batch-count">' + g.papers.length + (g.papers.length === 1 ? ' paper' : ' papers') + '</span>' +
+      '</div>' +
+    '</div>' +
+    g.papers.map(renderCard).join('')
+  ).join('');
+}
+
+function updateOlderButton() {
+  const btn = document.getElementById('show-older');
+  if (!btn) return;
+  if (olderLoading) {
+    btn.disabled = true;
+    btn.textContent = 'Loading…';
+  } else if (olderExhausted) {
+    btn.disabled = true;
+    btn.textContent = olderPapers.length ? 'No more papers' : 'No older papers';
+  } else {
+    btn.disabled = false;
+    btn.textContent = 'Show older';
+  }
+}
+
+// Vault state is public: synced_to_vault and vault_imported come from the
+// public_papers view (widened 2026-10-12). Admin adds the "Summary paused"
+// note; the admin-only /api/library-state snapshot only feeds the pending
+// filter and its count.
+function vaultSlotHtml(p) {
+  const v = DigestAdmin.vaultLabel({
+    synced_to_vault: p.synced_to_vault,
+    vault_imported: p.vault_imported,
+    pmid: p.pmid,
+    doi: p.doi
+  });
+  const badge = v ? '<span class="vault-badge ' + v.cls + '">' + v.label + '</span>' : '';
+  const paused = (isAdmin && p.wants_deep_summary && !p.full_text_summary)
+    ? '<span class="summary-paused admin-only" title="Full-text summaries are paused">Summary paused</span>'
+    : '';
+  return '<span class="vault-slot">' + badge + paused + '</span>';
 }
 
 function renderCard(p) {
   const id = esc(paperId(p));
-  const status = p.status || 'selected';
 
   const titleHref = p.pmid
-    ? `https://pubmed.ncbi.nlm.nih.gov/${esc(p.pmid)}/`
-    : (p.doi ? `https://doi.org/${esc(p.doi)}` : null);
+    ? 'https://pubmed.ncbi.nlm.nih.gov/' + esc(p.pmid) + '/'
+    : (p.doi ? 'https://doi.org/' + esc(p.doi) : null);
   const titleHtml = titleHref
-    ? `<a href="${titleHref}" target="_blank">${esc(p.title)}</a>`
+    ? '<a href="' + titleHref + '" target="_blank" rel="noopener">' + esc(p.title) + '</a>'
     : esc(p.title);
 
-  const idHtml = p.pmid
-    ? `<span class="id-tag">PMID: ${esc(p.pmid)}</span>`
-    : (p.doi ? `<span class="id-tag">DOI: ${esc(p.doi)}</span>` : '');
+  const idTag = p.pmid
+    ? '<span class="id-tag">PMID ' + esc(p.pmid) + '</span>'
+    : (p.doi ? '<span class="id-tag">DOI ' + esc(p.doi) + '</span>' : '');
 
-  const scoresHtml = (p.relevance_score != null)
-    ? `<div class="score-pills">
-        <span class="score-pill relevance-score">Relevance ${Number(p.relevance_score).toFixed(1)}</span>
-        <span class="score-pill surprise-score">Surprise ${Number(p.surprise_score ?? 0).toFixed(1)}</span>
-       </div>` : '';
+  const relevancePill = (p.relevance_score != null)
+    ? '<span class="score-pill relevance-score score-pill-sm" title="Relevance to the research profile (1-10)">Relevance ' + Number(p.relevance_score).toFixed(1) + '</span>'
+    : '';
 
-  const aiSummaryHtml = p.ai_summary
-    ? `<p class="ai-summary">${esc(p.ai_summary)}</p>` : '';
-  const whyHtml = p.why_it_matters
-    ? `<p class="why-it-matters">${esc(p.why_it_matters)}</p>` : '';
+  const toggles = [];
+  const panels = [];
+  const toggleBtn = (key, label) =>
+    '<button class="card-toggle" type="button" data-toggle="' + key + '" data-label="' + label + '" aria-expanded="false">' + label + ' ▾</button>';
 
-  const abstractHtml = p.abstract
-    ? `<div class="abstract-section">
-        <button class="abstract-toggle-btn" data-target="abs-${id}">Abstract ▾</button>
-        <p class="abstract-body hidden" id="abs-${id}">${esc(p.abstract)}</p>
-       </div>` : '';
-
-  // full_text_summary is HTML built by the pipeline (process-summary-queue.js)
-  // from a fixed tag allowlist. sanitize() strips anything outside that allowlist
-  // and drops all attributes — defense-in-depth so a pipeline regression can't
-  // inject script tags into the library page.
-  const ftsHtml = p.full_text_summary
-    ? `<div class="fulltext-summary">
-        <div class="fts-label">Full-Text Summary</div>
-        <div class="fts-content">${sanitize(p.full_text_summary)}</div>
-       </div>` : '';
-
-  const badgeHtml = `<span class="status-badge badge-${esc(status)}">${esc(status.replace(/_/g, ' '))}</span>`;
-
-  const vaultBtn = buildVaultButton(p, status);
-  const summaryBtn = buildSummaryButton(p, status);
-  const risBtn = `<button class="action-btn btn-ris" data-action="ris" data-paper-id="${id}" title="Download RIS">RIS</button>`;
-  const removeBtn = `<button class="action-btn btn-remove" data-action="remove" data-paper-id="${id}">Remove</button>`;
-
-  const adminBtns = [vaultBtn, summaryBtn, risBtn, removeBtn].filter(Boolean).join('\n');
-
-  return `
-  <article class="paper-card" data-paper-id="${id}" data-status="${esc(status)}">
-    <div class="card-provenance">
-      ${badgeHtml}
-      ${p.journal ? `<span class="journal-badge">${esc(p.journal)}</span>` : ''}
-      <span class="card-date">Saved ${esc(formatDate(p.selected_date))}</span>
-      <div class="card-actions admin-only${isAdmin ? ' visible' : ''}" id="actions-${id}">
-        ${adminBtns}
-      </div>
-    </div>
-    <h2 class="paper-title">${titleHtml}</h2>
-    <p class="paper-authors">
-      ${p.authors ? esc(truncate(p.authors, 80)) : ''}
-      ${p.pub_date ? ` &middot; ${esc(p.pub_date)}` : ''}
-      ${idHtml ? ` &middot; ${idHtml}` : ''}
-    </p>
-    ${scoresHtml}
-    ${aiSummaryHtml}
-    ${whyHtml}
-    ${abstractHtml}
-    ${ftsHtml}
-  </article>`;
-}
-
-function buildVaultButton(p, status) {
-  if (p.synced_to_vault) return `<span class="summary-status-msg ready">Vaulted</span>`;
-  const id = esc(paperId(p));
-  return `<button class="action-btn btn-vault" data-action="vault" data-paper-id="${id}">Add to Vault</button>`;
-}
-
-function buildSummaryButton(p, status) {
-  if (status === 'done') return '';
-  if (status === 'summary_pending') {
-    return `<span class="summary-status-msg">Summary requested</span>`;
+  if (p.abstract) {
+    toggles.push(toggleBtn('abstract', 'Abstract'));
+    panels.push('<p class="abstract-text hidden">' + esc(p.abstract) + '</p>');
   }
-  if (status === 'summary_ready') {
-    return p.full_text_summary
-      ? `<span class="summary-status-msg ready">Full-text summary available</span>`
-      : '';
+  // full_text_summary is HTML built by the pipeline from a fixed tag allowlist.
+  // sanitize() strips anything outside that allowlist and drops all attributes —
+  // defense-in-depth so a pipeline regression can't inject script tags here.
+  if (p.full_text_summary) {
+    toggles.push(toggleBtn('full', 'Full-text summary'));
+    panels.push('<div class="full-text hidden summary-content fts-content">' + sanitize(p.full_text_summary) + '</div>');
   }
-  const id = esc(paperId(p));
-  return `<button class="action-btn btn-summary" data-action="request-summary" data-paper-id="${id}">Request Summary</button>`;
+
+  return '<article class="paper-card" data-paper-id="' + id + '">' +
+    '<div class="card-provenance">' +
+      (p.journal ? '<span class="journal-badge">' + esc(p.journal) + '</span>' : '') +
+      (p.pub_date ? '<span class="card-date">Published ' + esc(formatDate(p.pub_date)) + '</span>' : '') +
+      relevancePill +
+      '<span class="card-date card-saved">Saved ' + esc(formatDate(p.selected_date)) + '</span>' +
+      vaultSlotHtml(p) +
+    '</div>' +
+    '<h2 class="paper-title">' + titleHtml + '</h2>' +
+    '<p class="paper-authors">' + esc(formatAuthors(p.authors)) + (idTag ? ' &middot; ' + idTag : '') + '</p>' +
+    (p.ai_summary ? '<p class="ai-summary">' + esc(p.ai_summary) + '</p>' : '') +
+    (p.why_it_matters ? '<p class="why-it-matters">' + renderWhy(p.why_it_matters) + '</p>' : '') +
+    (toggles.length ? '<div class="card-toggles">' + toggles.join('') + '</div>' : '') +
+    panels.join('') +
+  '</article>';
 }
 
-// ── Card event delegation ─────────────────────────────────────
-function attachCardEvents() {
-  document.querySelectorAll('.abstract-toggle-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = document.getElementById(btn.dataset.target);
-      if (!target) return;
-      target.classList.toggle('hidden');
-      btn.textContent = target.classList.contains('hidden') ? 'Abstract ▾' : 'Abstract ▴';
-    });
-  });
-
-  document.getElementById('papers').addEventListener('click', async e => {
-    const btn = e.target.closest('[data-action]');
-    if (!btn || !isAdmin) return;
-    const action = btn.dataset.action;
-    const card = btn.closest('.paper-card');
-    const pid = btn.dataset.paperId || card?.dataset.paperId;
-
-    if (action === 'ris') { downloadRis(pid); return; }
-    if (action === 'remove') { await doRemove(pid, card); return; }
-    await doCardAction(action, pid, card, btn);
-  });
-}
-
-// ── API actions ───────────────────────────────────────────────
-async function doCardAction(action, pid, card, btn) {
-  btn.disabled = true;
-  const origText = btn.textContent;
-  btn.textContent = '…';
-
+// ── Actions ───────────────────────────────────────────────────
+async function showOlder() {
+  if (olderLoading || olderExhausted) return;
+  olderLoading = true;
+  updateOlderButton();
   try {
-    const res = await fetch('/api/update-paper', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paperId: pid, action })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-
-    const paper = allPapers.find(p => paperId(p) === pid);
-    if (paper) {
-      if (action === 'vault') {
-        paper.synced_to_vault = true;
-      } else if (action === 'request-summary') {
-        paper.wants_deep_summary = true;
-        paper.status = 'summary_pending';
-      }
-    }
-
-    // Re-render just this card in place
-    const newHtml = renderCard(paper);
-    const tmp = document.createElement('div');
-    tmp.innerHTML = newHtml;
-    const newCard = tmp.firstElementChild;
-    card.replaceWith(newCard);
-    newCard.querySelectorAll('.abstract-toggle-btn').forEach(b => {
-      b.addEventListener('click', () => {
-        const target = document.getElementById(b.dataset.target);
-        if (!target) return;
-        target.classList.toggle('hidden');
-        b.textContent = target.classList.contains('hidden') ? 'Abstract ▾' : 'Abstract ▴';
-      });
-    });
-    updateQueueCount();
+    const rows = await loadOlderPage();
+    olderOffset += rows.length;
+    olderPapers = olderPapers.concat(rows);
+    if (rows.length < OLDER_PAGE) olderExhausted = true;
+    renderAll();
   } catch (err) {
-    btn.textContent = err.message;
-    setTimeout(() => { btn.textContent = origText; btn.disabled = false; }, 3000);
-  }
-}
-
-async function doRemove(pid, card) {
-  if (!confirm('Remove this paper from your saved list?')) return;
-  try {
-    const res = await fetch('/api/remove', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paperIds: [pid] })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    allPapers = allPapers.filter(p => paperId(p) !== pid);
-    card.style.transition = 'opacity 0.3s';
-    card.style.opacity = '0';
-    setTimeout(() => { card.remove(); updateQueueCount(); }, 320);
-  } catch (err) {
-    alert('Remove failed: ' + err.message);
-  }
-}
-
-function updateQueueCount() {
-  const queueCount = allPapers.filter(p => QUEUE_STATUSES.has(p.status || 'selected')).length;
-  document.getElementById('queue-count').textContent =
-    `${queueCount} paper${queueCount !== 1 ? 's' : ''} in queue`;
-  document.getElementById('meta').innerHTML =
-    `<strong>${allPapers.length}</strong> total`;
-}
-
-// ── RIS download (single paper) ───────────────────────────────
-function downloadRis(pid) {
-  const paper = allPapers.find(p => paperId(p) === pid);
-  if (!paper) return;
-  let entry = 'TY  - JOUR\n';
-  if (paper.title)   entry += `TI  - ${paper.title}\n`;
-  if (paper.authors) {
-    paper.authors.split(/,\s*/).forEach(a => { entry += `AU  - ${a.trim()}\n`; });
-  }
-  if (paper.journal)  entry += `JO  - ${paper.journal}\n`;
-  if (paper.pub_date) entry += `DA  - ${paper.pub_date}\n`;
-  if (paper.doi)      entry += `DO  - ${paper.doi}\n`;
-  if (paper.pmid)     entry += `AN  - ${paper.pmid}\n`;
-  if (paper.abstract) entry += `AB  - ${paper.abstract}\n`;
-  entry += 'ER  - \n';
-
-  const blob = new Blob([entry], { type: 'application/x-research-info-systems' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `paper-${pid || 'export'}.ris`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-// ── Show-all toggle ───────────────────────────────────────────
-document.getElementById('show-all-toggle').addEventListener('change', e => {
-  showAll = e.target.checked;
-  renderAll();
-});
-
-// ── Admin login ───────────────────────────────────────────────
-const loginBtn   = document.getElementById('admin-login-btn');
-const loginModal = document.getElementById('login-modal');
-
-loginBtn.addEventListener('click', () => {
-  if (isAdmin) {
-    document.cookie = 'digest-admin=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/';
-    fetch('/api/logout', { method: 'POST' }).catch(() => {});
-    isAdmin = false;
-    loginBtn.textContent = 'Login';
-    document.querySelectorAll('.card-actions.admin-only').forEach(el => el.classList.remove('visible'));
+    console.error('Show older failed:', err);
+    olderLoading = false;
+    const btn = document.getElementById('show-older');
+    btn.disabled = false;
+    btn.textContent = 'Error — try again';
     return;
   }
-  loginModal.classList.remove('hidden');
-  document.getElementById('login-password').focus();
-});
+  olderLoading = false;
+  updateOlderButton();
+}
 
-document.getElementById('login-cancel').addEventListener('click', () => {
-  loginModal.classList.add('hidden');
-});
-
-document.getElementById('login-submit').addEventListener('click', async () => {
-  const pw   = document.getElementById('login-password').value;
-  const errEl = document.getElementById('login-error');
-  try {
-    const res = await fetch('/api/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw })
-    });
-    if (res.ok) {
-      isAdmin = true;
-      loginBtn.textContent = 'Admin';
-      loginModal.classList.add('hidden');
-      document.querySelectorAll('.card-actions.admin-only').forEach(el => el.classList.add('visible'));
-    } else {
-      errEl.textContent = 'Wrong password';
-      errEl.classList.remove('hidden');
+async function togglePending(on) {
+  pendingOnly = on;
+  if (on) {
+    document.getElementById('papers').innerHTML = '<div class="empty-state">Loading…</div>';
+    try {
+      await loadAllForPending();
+    } catch (err) {
+      document.getElementById('papers').innerHTML =
+        '<div class="empty-state">Error loading papers: ' + esc(err.message) + '</div>';
+      return;
     }
-  } catch {
-    errEl.textContent = 'Login failed';
-    errEl.classList.remove('hidden');
   }
-});
-
-document.getElementById('login-password').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('login-submit').click();
-});
+  renderAll();
+}
 
 // ── Init ──────────────────────────────────────────────────────
-isAdmin = checkAuth();
-if (isAdmin) loginBtn.textContent = 'Admin';
+async function init() {
+  isAdmin = DigestAdmin.isAdmin();
+  DigestAdmin.applyAdminMode(isAdmin);
+  DigestAdmin.setupLoginModal(isAdmin);
+  windowDays = readWindowDays();
 
-loadPapers().catch(err => {
+  const container = document.getElementById('papers');
+
+  // Delegated handlers, bound once.
+  container.addEventListener('click', e => {
+    const toggle = e.target.closest('[data-toggle]');
+    if (toggle) {
+      const card = toggle.closest('.paper-card');
+      const target = card && card.querySelector('.' + toggle.dataset.toggle + '-text');
+      if (!target) return;
+      const isHidden = target.classList.toggle('hidden');
+      toggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+      toggle.textContent = toggle.dataset.label + (isHidden ? ' ▾' : ' ▴');
+      return;
+    }
+  });
+
+  document.getElementById('show-older').addEventListener('click', showOlder);
+
+  const pendingToggle = document.getElementById('pending-toggle');
+  if (pendingToggle) {
+    pendingToggle.addEventListener('change', e => togglePending(e.target.checked));
+  }
+
+  const [recent, state] = await Promise.all([
+    loadRecent(),
+    isAdmin ? DigestAdmin.loadLibraryState() : Promise.resolve(null)
+  ]);
+  recentPapers = recent;
+  libraryState = state;
+  libraryStateFailed = isAdmin && !state;
+  renderAll();
+}
+
+init().catch(err => {
   document.getElementById('papers').innerHTML =
-    `<div class="empty-state" style="color:red">Error loading papers: ${esc(err.message)}</div>`;
+    '<div class="empty-state" style="color:var(--error)">Error loading papers: ' + esc(err.message) + '</div>';
 });

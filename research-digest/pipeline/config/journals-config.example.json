@@ -1,26 +1,17 @@
 {
-  "_comment": "Copy this file to journals-config.json and edit for your field. The .json version is gitignored. journal_sweeps include EVERY paper from the listed journals; pubmed_searches use keyword filters and run against the same date window. keyword_tiers drive the lightweight pre-filter (full LLM scoring runs separately via score-with-claude.js).",
+  "_comment": "Copy this file to journals-config.json and edit for your field. The .json version is gitignored. journal_sweeps include EVERY paper from the listed journals in the polling window. Keyword searches no longer live here: they are per-topic in config/topics.json (see pipeline/README.md, Adding a topic). keyword_tiers drive the lightweight pre-filter (bioRxiv is filtered on it); full LLM scoring runs separately via score-with-claude.js.",
 
   "pubmed_reldays": 10,
-  "pubmed_max": 100,
+  "pubmed_max": 500,
+
+  "_journal_sweep_notes": "Searches window on Entrez date (when the record entered PubMed). Check each sweep returns hits: if the full journal title with [journal] matches nothing, use the MEDLINE abbreviation with [ta] instead (for example \"J Exp Bot\"[ta]). A sweep that silently matches nothing looks exactly like a quiet week.",
 
   "journal_sweeps": [
-    { "label": "Top journal A", "journal": "\"Cell metabolism\"[journal]" },
-    { "label": "Top journal B", "journal": "\"Nature metabolism\"[journal]" }
+    { "label": "Top journal A", "journal": "\"Plant cell\"[journal]" },
+    { "label": "Top journal B", "journal": "\"J Exp Bot\"[ta]" }
   ],
 
-  "pubmed_searches": [
-    {
-      "label": "Example: keyword + adjacent area",
-      "term": "(\"your-keyword\"[tiab] OR \"adjacent-keyword\"[tiab]) AND (mechanism[tiab] OR pathway[tiab])"
-    },
-    {
-      "label": "Example: exclude livestock contamination",
-      "term": "\"your-topic\"[tiab] NOT (cattle[tiab] OR bovine[tiab] OR poultry[tiab] OR aquaculture[tiab])"
-    }
-  ],
-
-  "_keyword_tier_notes": "Keywords drive the pre-filter score before LLM scoring. Prefix a keyword with '~' for word-boundary matching (use this for 2-4 letter abbreviations that would false-match — e.g. '~klb' avoids matching 'klbacterium'). Long-form phrases use simple substring includes().",
+  "_keyword_tier_notes": "Keywords drive the pre-filter score before LLM scoring. A bioRxiv preprint needs a medium or high score to reach the LLM; PubMed search hits are kept at medium or above. Prefix a keyword with '~' for word-boundary matching (use this for 2-4 letter abbreviations that would false-match, e.g. '~aba' so it does not match inside other words). Long-form phrases use simple substring includes().",
 
   "keyword_tiers": {
     "high": [
@@ -29,9 +20,8 @@
       "your-target-tissue", "your-target-receptor"
     ],
     "medium": [
-      "obesity", "diabetes", "metabolism", "metabolic",
-      "aging", "lifespan", "longevity",
-      "your-broader-related-topic-1", "your-broader-related-topic-2"
+      "your-broader-related-topic-1", "your-broader-related-topic-2",
+      "your-model-organism"
     ]
   }
 }

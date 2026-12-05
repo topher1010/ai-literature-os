@@ -4,14 +4,16 @@ let allGrants = [];
 let activeTopicFilter = 'All';
 let activeMechanism = 'All';
 let sortBy = 'awardDate';
+let isAdmin = false;
+let flaggedGrantIds = new Set();
 
 const SUPABASE_URL = 'YOUR_SUPABASE_URL';
 const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
 
-async function init() {
+async function loadFlaggedGrants() {
   try {
     const res = await fetch(
-      SUPABASE_URL + '/rest/v1/digest_grants?select=*&order=sonnet_combined.desc.nullslast,added_date.desc',
+      SUPABASE_URL + '/rest/v1/flagged_grants?select=grant_id',
       {
         headers: {
           'apikey': SUPABASE_ANON_KEY,
@@ -19,8 +21,34 @@ async function init() {
         }
       }
     );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    allGrants = await res.json();
+    if (!res.ok) return new Set();
+    const rows = await res.json();
+    return new Set(rows.map(r => r.grant_id));
+  } catch {
+    return new Set();
+  }
+}
+
+async function init() {
+  isAdmin = DigestAdmin.isAdmin();
+  DigestAdmin.applyAdminMode(isAdmin);
+
+  try {
+    const [grantsRes, flaggedSet] = await Promise.all([
+      fetch(
+        SUPABASE_URL + '/rest/v1/digest_grants?select=*&order=sonnet_combined.desc.nullslast,added_date.desc',
+        {
+          headers: {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+          }
+        }
+      ),
+      loadFlaggedGrants()
+    ]);
+    if (!grantsRes.ok) throw new Error(`HTTP ${grantsRes.status}`);
+    allGrants = await grantsRes.json();
+    flaggedGrantIds = flaggedSet;
 
     renderMeta();
     renderTopicFilters();
@@ -66,6 +94,46 @@ async function init() {
     const isHidden = text.classList.toggle('hidden');
     btn.textContent = isHidden ? 'Abstract ▾' : 'Abstract ▴';
   });
+
+  // Delegated: flag/unflag star (admin only)
+  document.getElementById('grants').addEventListener('click', e => {
+    const btn = e.target.closest('.grant-flag');
+    if (!btn || !isAdmin) return;
+    toggleFlag(btn);
+  });
+
+  DigestAdmin.setupLoginModal(isAdmin);
+}
+
+async function toggleFlag(btn) {
+  const grantId = btn.dataset.grantId;
+  if (!grantId) return;
+  const wasFlagged = btn.classList.contains('flagged');
+  const next = !wasFlagged;
+
+  btn.disabled = true;
+  btn.classList.toggle('flagged', next);
+  btn.setAttribute('aria-pressed', next ? 'true' : 'false');
+  btn.title = next ? 'Flagged — click to unflag' : 'Flag for follow-up';
+
+  try {
+    const res = await fetch('/api/flag-grant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grantId, flagged: next })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (next) flaggedGrantIds.add(grantId);
+    else flaggedGrantIds.delete(grantId);
+  } catch (e) {
+    console.error('Flag toggle failed:', e);
+    // Revert UI on error
+    btn.classList.toggle('flagged', wasFlagged);
+    btn.setAttribute('aria-pressed', wasFlagged ? 'true' : 'false');
+    btn.title = wasFlagged ? 'Flagged — click to unflag' : 'Flag for follow-up';
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function renderMeta() {
@@ -94,7 +162,7 @@ function renderMeta() {
 // Topic filters are derived dynamically from each grant's `source` field
 // (the search label that surfaced the grant in poll-grants.js). To customize
 // the filter set for your field, edit the searches in
-// pipeline/config/grants-config.json — the labels there flow through to
+// pipeline/config/grants-config.json; the labels there flow through to
 // these filter buttons.
 
 function getTopicLabels() {
@@ -130,7 +198,7 @@ function renderTopicFilters() {
   const topics = getTopicLabels();
 
   for (const topic of topics) {
-    const count = allGrants.filter(g => grantMatchesTopic(g, topic)).length;
+    const count = [...allGrants].filter(g => grantMatchesTopic(g, topic)).length;
     if (count === 0) continue;
 
     const btn = document.createElement('button');
@@ -281,6 +349,9 @@ function renderGrantCard(g) {
     ? `<span class="award-date">Awarded: ${awardDate}</span>`
     : '';
 
+  const isFlagged = flaggedGrantIds.has(g.grant_id);
+  const flagBtn = `<button class="grant-flag admin-only${isFlagged ? ' flagged' : ''}" data-grant-id="${escapeHTML(g.grant_id || '')}" aria-pressed="${isFlagged}" title="${isFlagged ? 'Flagged — click to unflag' : 'Flag for follow-up'}" aria-label="Flag grant for follow-up">★</button>`;
+
   return `
     <article class="paper-card grant-card">
       <div class="card-provenance">
@@ -288,6 +359,7 @@ function renderGrantCard(g) {
         ${newBadge}
         ${relevanceBadge}
         ${awardLine ? `<span class="card-date">${awardDate}</span>` : ''}
+        ${flagBtn}
       </div>
       <h2 class="paper-title">
         <a href="${escapeHTML(g.url)}" target="_blank" rel="noopener">${escapeHTML(g.title || 'Untitled')}</a>

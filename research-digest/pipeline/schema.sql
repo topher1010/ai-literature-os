@@ -1,50 +1,68 @@
--- Research Digest — Supabase schema
+-- Research Digest: Supabase schema
 --
--- Apply this once to a fresh Supabase project, then set RLS policies as
--- described at the bottom. The pipeline writes via SUPABASE_SERVICE_KEY;
--- the frontend reads via the publishable anon key.
+-- Apply this once to a fresh Supabase project (SQL editor, or
+-- `psql "$DATABASE_URL" -f schema.sql`). It is idempotent: tables and indexes
+-- use IF NOT EXISTS and policies are dropped and recreated.
 --
--- Apply via the Supabase SQL editor or `psql`:
---   psql "$DATABASE_URL" -f schema.sql
+-- Access model:
+--   - The pipeline writes with SUPABASE_SERVICE_KEY (the `sb_secret_...` key,
+--     or the legacy service_role JWT). service_role bypasses RLS.
+--   - The browser reads with the publishable (anon) key: digest_papers,
+--     digest_grants, dismissed_batches, flagged_grants and the public_papers
+--     view. Nothing else.
+--   - Admin actions go through the Vercel API routes, which hold the service
+--     key server-side: the saved library (papers), save_events and
+--     topic_suggestions are closed to anon entirely.
+--
+-- Upgrading an older install (from the May 2026 version of this file):
+--   1. papers gained synced_to_vault, vault_imported, relevance_score,
+--      surprise_score, combined_score, selected_date, batch_week and
+--      full_summary; digest_papers gained full_summary (jsonb). Add missing
+--      columns with ALTER TABLE ... ADD COLUMN IF NOT EXISTS (the statements
+--      at the bottom of this file).
+--   2. Run the rest of this file: new tables, the public_papers view, the
+--      unique indexes and the RLS/grant section.
+--   3. feedback_events is no longer written (the multi-select save flow was
+--      retired); keep it for history or drop it.
 
 -- ── digest_papers ──────────────────────────────────────────────────────────
--- Curated papers per weekly run. Frontend reads (anon); pipeline writes (service).
+-- Scored papers per weekly run. Frontend reads (anon); pipeline writes (service).
 
 CREATE TABLE IF NOT EXISTS public.digest_papers (
   id                   SERIAL PRIMARY KEY,
-  paper_id             TEXT UNIQUE NOT NULL,    -- slugified DOI when present, else PMID-derived
+  paper_id             TEXT UNIQUE NOT NULL,    -- slugified DOI when present, else pmid_<PMID>
   pmid                 TEXT,
   doi                  TEXT,
   title                TEXT NOT NULL,
-  authors              TEXT[],
+  authors              TEXT[],                  -- full author list (the site shows first and last)
   journal              TEXT,
   pub_date             DATE,
   abstract             TEXT,
   tags                 TEXT[],
-  source               TEXT,                    -- e.g. "Journal: Cell Metabolism"
-  relevance            TEXT,                    -- 'high' / 'medium' / 'low'
-  batch                TEXT,                    -- run date string
+  source               TEXT,                    -- first discovery: "Journal: <label>", "PubMed: <search label>", "bioRxiv"
+  relevance            TEXT,                    -- 'high' / 'medium' / 'low' (from the LLM relevance)
+  batch                TEXT,                    -- run date, YYYY-MM-DD
   embedding_core       NUMERIC,
   embedding_methods    NUMERIC,
   embedding_adjacent   NUMERIC,
   embedding_combined   NUMERIC,
-  sonnet_relevance     NUMERIC,
-  sonnet_surprise      NUMERIC,
-  sonnet_combined      NUMERIC,                 -- primary sort key
+  sonnet_relevance     NUMERIC,                 -- LLM relevance 1-10: the ranking and display key
+  sonnet_surprise      NUMERIC,                 -- LLM surprise 1-10 (stored, not ranked)
+  sonnet_combined      NUMERIC,                 -- 0.7 relevance + 0.3 surprise (kept for stats)
   sonnet_reason        TEXT,
-  scoring_method       TEXT,                    -- 'full' | 'embedding-only' | 'partial'
+  scoring_method       TEXT,                    -- 'full' | 'embedding-only'
   ai_summary           TEXT,
   why_it_matters       TEXT,
-  full_text_summary    TEXT,                    -- rendered HTML (sanitized client-side)
-  is_wildcard          BOOLEAN DEFAULT false,
+  full_summary         JSONB,                   -- optional structured full-text summary
+  is_wildcard          BOOLEAN DEFAULT false,   -- legacy; the wildcard path was removed
   is_preprint          BOOLEAN DEFAULT false,
   added_date           TIMESTAMPTZ DEFAULT now(),
   created_at           TIMESTAMPTZ DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS digest_papers_pub_date_idx   ON public.digest_papers (pub_date DESC);
+CREATE INDEX IF NOT EXISTS digest_papers_batch_idx      ON public.digest_papers (batch);
 CREATE INDEX IF NOT EXISTS digest_papers_added_date_idx ON public.digest_papers (added_date DESC);
-CREATE INDEX IF NOT EXISTS digest_papers_relevance_idx  ON public.digest_papers (relevance);
+CREATE INDEX IF NOT EXISTS digest_papers_created_idx    ON public.digest_papers (created_at DESC);
 
 -- ── digest_grants ──────────────────────────────────────────────────────────
 -- NIH Reporter grants. Same access pattern as digest_papers.
@@ -65,7 +83,7 @@ CREATE TABLE IF NOT EXISTS public.digest_grants (
   award_date           DATE,
   abstract             TEXT,
   url                  TEXT,
-  source               TEXT,                    -- search label
+  source               TEXT,                    -- search label(s); drive the grants page filters
   tags                 TEXT[],
   relevance            TEXT,
   embedding_combined   NUMERIC,
@@ -76,7 +94,7 @@ CREATE TABLE IF NOT EXISTS public.digest_grants (
   scoring_method       TEXT,
   ai_summary           TEXT,
   why_it_matters       TEXT,
-  is_new               BOOLEAN DEFAULT true,
+  is_new               BOOLEAN DEFAULT false,   -- new award: application type 1 (year 1) or 2
   batch                TEXT,
   study_section        TEXT,
   added_date           TIMESTAMPTZ DEFAULT now(),
@@ -86,10 +104,11 @@ CREATE TABLE IF NOT EXISTS public.digest_grants (
 CREATE INDEX IF NOT EXISTS digest_grants_award_date_idx ON public.digest_grants (award_date DESC);
 
 -- ── papers (saved library) ─────────────────────────────────────────────────
--- User-curated subset. Frontend reads (anon) and writes (service via API routes).
--- The paper_id column historically holds raw PMID/DOI rather than the slugified
--- form used in digest_papers. This is preserved on the write path in
--- api/feedback.js so saves de-duplicate against existing rows.
+-- The papers you saved from the digest. Written by /api/save (service key);
+-- read publicly only through the public_papers view below.
+-- paper_id is the PMID when there is one, else the DOI. /api/save resolves an
+-- existing row by digest slug, PMID, then case-insensitive DOI, and relies on
+-- the unique indexes to serialize two concurrent saves of the same paper.
 
 CREATE TABLE IF NOT EXISTS public.papers (
   id                   SERIAL PRIMARY KEY,
@@ -97,61 +116,191 @@ CREATE TABLE IF NOT EXISTS public.papers (
   pmid                 TEXT,
   doi                  TEXT,
   title                TEXT NOT NULL,
-  authors              TEXT[],
+  authors              TEXT,                    -- comma-joined
   journal              TEXT,
   pub_date             DATE,
   abstract             TEXT,
-  tags                 TEXT[],
-  source               TEXT,
-  relevance            TEXT,
   ai_summary           TEXT,
   why_it_matters       TEXT,
+  relevance_score      NUMERIC,
+  surprise_score       NUMERIC,
+  combined_score       NUMERIC,
+  status               TEXT NOT NULL DEFAULT 'selected',
+  synced_to_vault      BOOLEAN,                 -- queued for import into your vault
+  vault_imported       BOOLEAN,                 -- your vault importer sets this when done
+  selected_date        TIMESTAMPTZ DEFAULT now(),
+  batch_week           TEXT,
+  full_summary         JSONB,
   full_text_summary    TEXT,                    -- rendered HTML (sanitized client-side)
-  status               TEXT,                    -- 'saved' | 'summary_pending' | 'summary_deferred' | 'summary_ready' | 'summary_failed' | 'removed'
-  wants_deep_summary   BOOLEAN DEFAULT false,
-  retry_count          INTEGER DEFAULT 0,
-  last_attempt         TIMESTAMPTZ,
-  access_method        TEXT,                    -- 'pmc' / 'europepmc' / 'unpaywall' / 'biorxiv'
-  full_summary         JSONB,                   -- structured JSON output of process-summary-queue.js
+  wants_deep_summary   BOOLEAN,                 -- legacy summary queue (suspended)
   summarized_date      TIMESTAMPTZ,
-  notes                TEXT,
-  saved_date           TIMESTAMPTZ DEFAULT now(),
-  created_at           TIMESTAMPTZ DEFAULT now()
+  access_method        TEXT,
+  retry_count          INTEGER,
+  last_attempt         TIMESTAMPTZ,
+  notes                TEXT
 );
 
-CREATE INDEX IF NOT EXISTS papers_status_idx     ON public.papers (status);
-CREATE INDEX IF NOT EXISTS papers_saved_date_idx ON public.papers (saved_date DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS papers_pmid_idx      ON public.papers (pmid)        WHERE pmid IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS papers_doi_lower_idx ON public.papers (lower(doi))  WHERE doi IS NOT NULL;
+CREATE INDEX        IF NOT EXISTS papers_selected_idx  ON public.papers (selected_date DESC);
 
--- ── feedback_events ────────────────────────────────────────────────────────
--- Triage feedback log: which papers were shown vs. selected vs. removed.
--- Used for negative-signal embedding profile updates (planned).
+-- Narrow public view: only what the home page shows. Internal workflow
+-- columns (notes, retry_count, access_method, ...) stay private.
+CREATE OR REPLACE VIEW public.public_papers AS
+SELECT
+  paper_id, pmid, doi, title, authors, journal, pub_date, abstract,
+  ai_summary, why_it_matters, full_text_summary,
+  relevance_score, surprise_score, status, selected_date,
+  synced_to_vault, wants_deep_summary, vault_imported
+FROM public.papers;
 
-CREATE TABLE IF NOT EXISTS public.feedback_events (
-  id              SERIAL PRIMARY KEY,
-  event_type      TEXT NOT NULL,                -- 'shown' | 'selected' | 'removed'
-  shown_pmids     TEXT[],
-  selected_pmids  TEXT[],
-  paper_id        TEXT,
-  user_id         TEXT,                         -- optional, if multi-user later
-  created_at      TIMESTAMPTZ DEFAULT now()
+-- ── dismissed_batches ──────────────────────────────────────────────────────
+-- Server-side "Done reviewing" state for the weekly digest page: one row per
+-- dismissed batch. Anon read (every visitor sees the same filtered weeks),
+-- service write via /api/dismiss-batch.
+
+CREATE TABLE IF NOT EXISTS public.dismissed_batches (
+  batch         TEXT PRIMARY KEY,
+  dismissed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS feedback_events_created_idx ON public.feedback_events (created_at DESC);
+-- ── flagged_grants ─────────────────────────────────────────────────────────
+-- Admin "flag for follow-up" marks on grants. A sidecar joined to
+-- digest_grants by grant_id; no grant data is duplicated. Anon read, service
+-- write via /api/flag-grant. Example query:
+--   select g.*, f.flagged_at from public.flagged_grants f
+--   join public.digest_grants g using (grant_id)
+--   where f.flagged_at > now() - interval '12 months' order by f.flagged_at desc;
 
--- ── Row Level Security ─────────────────────────────────────────────────────
--- Public read via anon key; writes require service role.
--- Apply these in the Supabase dashboard under Authentication → Policies.
+CREATE TABLE IF NOT EXISTS public.flagged_grants (
+  grant_id    TEXT PRIMARY KEY,
+  flagged_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
-ALTER TABLE public.digest_papers    ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.digest_grants    ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.papers           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.feedback_events  ENABLE ROW LEVEL SECURITY;
+-- ── save_events ────────────────────────────────────────────────────────────
+-- One row per admin "Save" click, written by /api/save. op_id is a client
+-- UUID, so a retried request collapses to one event. digest-stats.js reports
+-- clicks vs unique papers vs newly saved. Closed to anon.
 
--- Public read on the four tables (anon key has SELECT)
-CREATE POLICY "anon read digest_papers"   ON public.digest_papers   FOR SELECT TO anon USING (true);
-CREATE POLICY "anon read digest_grants"   ON public.digest_grants   FOR SELECT TO anon USING (true);
-CREATE POLICY "anon read papers"          ON public.papers          FOR SELECT TO anon USING (true);
--- feedback_events: no anon read (write-only via service)
+CREATE TABLE IF NOT EXISTS public.save_events (
+  id             BIGSERIAL PRIMARY KEY,
+  op_id          UUID        NOT NULL UNIQUE,
+  paper_id       TEXT        NOT NULL,          -- digest_papers.paper_id (slug)
+  library_id     TEXT        NOT NULL,          -- papers.paper_id
+  batch          TEXT,
+  cutoff         NUMERIC(3,1),                  -- display cutoff in effect (e.g. 4.5)
+  expander_open  BOOLEAN,                       -- lower-score expander open at click time
+  newly_saved    BOOLEAN     NOT NULL DEFAULT false,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
--- Writes via service_role key — implicit; service_role bypasses RLS.
--- No policies needed for the service role.
+CREATE INDEX IF NOT EXISTS save_events_library_id_idx ON public.save_events (library_id);
+CREATE INDEX IF NOT EXISTS save_events_created_at_idx ON public.save_events (created_at);
+
+-- ── topic_suggestions ──────────────────────────────────────────────────────
+-- Monthly interest-drift suggestions ("add a topic" / "fade a topic").
+-- Written by the pipeline's interest-drift.js (insert with
+-- resolution=ignore-duplicates) and topic-apply.js --from-supabase
+-- (conditional PATCH on status); read and decided by the admin-only routes
+-- /api/topic-suggestions and /api/topic-decision. Closed to anon.
+-- (env, op_id) is unique so a retried month never duplicates a row. env
+-- separates production from preview/test deployments (TOPIC_SUGGESTIONS_ENV).
+
+CREATE TABLE IF NOT EXISTS public.topic_suggestions (
+  id                  UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  env                 TEXT        NOT NULL DEFAULT 'production',
+  op_id               TEXT        NOT NULL,      -- <env>:<month>:<kind>:<theme-key-or-topic-id>
+  kind                TEXT        NOT NULL CHECK (kind IN ('add', 'fade')),
+  topic_id            TEXT,                      -- target topic for a fade
+  theme_key           TEXT,                      -- stable slug for an add
+  draft               JSONB,                     -- { label, promptLine, searches: [{label, term}], calibration? }
+  draft_hash          TEXT,                      -- sha256 of the canonical draft JSON
+  base_config_version TEXT,                      -- contentHash of topics.json at validation (history excluded)
+  target_topic_hash   TEXT,                      -- fade: hash of the target topic at validation
+  trigger_pmids       TEXT[],
+  evidence            JSONB,                     -- papers, weekly volume, sample scores, check file name
+  status              TEXT        NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'accepted', 'snoozed', 'never', 'applied', 'failed', 'stale', 'expired')),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at          TIMESTAMPTZ,
+  snooze_until        TIMESTAMPTZ,
+  applied_at          TIMESTAMPTZ,
+  error               TEXT,
+  UNIQUE (env, op_id)
+);
+
+CREATE INDEX IF NOT EXISTS topic_suggestions_env_status_idx  ON public.topic_suggestions (env, status);
+CREATE INDEX IF NOT EXISTS topic_suggestions_env_created_idx ON public.topic_suggestions (env, created_at);
+
+-- ── Row Level Security and grants ──────────────────────────────────────────
+
+ALTER TABLE public.digest_papers      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.digest_grants      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.papers             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.dismissed_batches  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.flagged_grants     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.save_events        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.topic_suggestions  ENABLE ROW LEVEL SECURITY;
+
+-- Rebuild policies from scratch on every table this file owns.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT tablename, policyname FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename IN ('digest_papers', 'digest_grants', 'papers', 'dismissed_batches',
+                        'flagged_grants', 'save_events', 'topic_suggestions')
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', r.policyname, r.tablename);
+  END LOOP;
+END$$;
+
+-- Public read: the digest, the grants, dismissed weeks and grant flags.
+CREATE POLICY "anon read digest_papers"     ON public.digest_papers     FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "anon read digest_grants"     ON public.digest_grants     FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "anon read dismissed_batches" ON public.dismissed_batches FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "anon read flagged_grants"    ON public.flagged_grants    FOR SELECT TO anon, authenticated USING (true);
+
+-- service_role bypasses RLS anyway; explicit policies make the intent auditable.
+CREATE POLICY "service_role all digest_papers"     ON public.digest_papers     FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role all digest_grants"     ON public.digest_grants     FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role all papers"            ON public.papers            FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role all dismissed_batches" ON public.dismissed_batches FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role all flagged_grants"    ON public.flagged_grants    FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+-- Defense in depth: public roles never write, and never read the private tables.
+REVOKE INSERT, UPDATE, DELETE ON public.digest_papers, public.digest_grants,
+  public.dismissed_batches, public.flagged_grants FROM anon, authenticated;
+REVOKE ALL ON public.papers            FROM anon, authenticated;
+REVOKE ALL ON public.save_events       FROM anon, authenticated;
+REVOKE ALL ON public.topic_suggestions FROM anon, authenticated;
+
+GRANT SELECT ON public.public_papers TO anon, authenticated;
+GRANT SELECT, INSERT ON public.save_events TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.save_events_id_seq TO service_role;
+GRANT SELECT, INSERT, UPDATE ON public.topic_suggestions TO service_role;
+
+-- ── Verify ─────────────────────────────────────────────────────────────────
+-- With the publishable key (replace PROJECT_URL and ANON_KEY):
+--   curl -s -o /dev/null -w '%{http_code}\n' "PROJECT_URL/rest/v1/public_papers?limit=1" \
+--     -H "apikey: ANON_KEY" -H "Authorization: Bearer ANON_KEY"        # expect 200
+--   curl -s "PROJECT_URL/rest/v1/papers?limit=1" \
+--     -H "apikey: ANON_KEY" -H "Authorization: Bearer ANON_KEY"        # expect 401, code 42501
+--   curl -s -o /dev/null -w '%{http_code}\n' -X POST "PROJECT_URL/rest/v1/dismissed_batches" \
+--     -H "apikey: ANON_KEY" -H "Authorization: Bearer ANON_KEY" \
+--     -H "Content-Type: application/json" -d '{"batch":"probe"}'         # expect 401 or 403
+
+-- ── Upgrade helpers (older installs only; harmless on a fresh one) ─────────
+-- ALTER TABLE public.digest_papers ADD COLUMN IF NOT EXISTS full_summary JSONB;
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS synced_to_vault BOOLEAN;
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS vault_imported BOOLEAN;
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS relevance_score NUMERIC;
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS surprise_score NUMERIC;
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS combined_score NUMERIC;
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS selected_date TIMESTAMPTZ DEFAULT now();
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS batch_week TEXT;
+-- ALTER TABLE public.papers ADD COLUMN IF NOT EXISTS full_summary JSONB;
+-- (papers.authors changed from TEXT[] to TEXT: /api/save writes a comma-joined
+-- string. Convert with: ALTER TABLE public.papers ALTER COLUMN authors TYPE TEXT
+-- USING array_to_string(authors, ', ');)

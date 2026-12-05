@@ -1,0 +1,12 @@
+# Test files must not become serverless functions or public static files.
+*.test.js
+api/_lib/test-helpers.js
+
+# Repo documentation and reference material: not part of the site.
+CLAUDE.md
+CHANGELOG.md
+README.md
+docs/
+db/
+design-system/
+.claude/

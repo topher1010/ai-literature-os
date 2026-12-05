@@ -59,7 +59,10 @@ function supabaseRequest(method, urlObj, options = {}) {
 // PostgREST `in.()` requires double-quoted values for IDs that may contain
 // special characters (commas, parens, slashes). DOIs frequently do.
 function quoteId(id) {
-  return '"' + String(id).replace(/"/g, '\\"') + '"';
+  // Backslash first, then quote: PostgREST's quoted-value grammar treats
+  // `\` as the escape, so an unescaped backslash before a quote would end
+  // the value early and let the remainder be parsed as further clauses.
+  return '"' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 
 // Build a fully URL-encoded `field=in.(...)` filter clause. Caller appends
@@ -74,6 +77,26 @@ function eqFilter(field, value) {
   return `${field}=eq.${encodeURIComponent(value)}`;
 }
 
+// Build a fully URL-encoded `field=ilike.pattern` clause. Top-level (not
+// inside or=()) so the value needs no PostgREST quoting — only URL encoding.
+// PostgREST turns `*` into `%`; use likeLiteral() on the literal part first.
+function ilikeFilter(field, pattern) {
+  return `${field}=ilike.${encodeURIComponent(pattern)}`;
+}
+
+// Escape LIKE/ILIKE metacharacters so a DOI containing `_` or `%` matches
+// itself literally rather than acting as a wildcard.
+function likeLiteral(s) {
+  return String(s).replace(/[\\%_]/g, '\\$&');
+}
+
+// Build a fully URL-encoded `or=(clause,clause,...)` filter. Clauses are
+// already-formed `field.op.value` triples; values containing reserved
+// characters (`,.:()`) must be wrapped with quoteId() by the caller.
+function orFilter(clauses) {
+  return `or=${encodeURIComponent('(' + clauses.join(',') + ')')}`;
+}
+
 module.exports = {
   getConfig,
   isConfigured,
@@ -81,4 +104,7 @@ module.exports = {
   quoteId,
   inFilter,
   eqFilter,
+  ilikeFilter,
+  likeLiteral,
+  orFilter,
 };

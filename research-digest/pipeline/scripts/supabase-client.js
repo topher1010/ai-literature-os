@@ -3,6 +3,13 @@
  *
  * Uses SUPABASE_URL and SUPABASE_SERVICE_KEY from environment.
  * No npm dependencies — uses Node's built-in https module.
+ *
+ * SUPABASE_SERVICE_KEY is the server-side key that bypasses RLS: either the
+ * newer `sb_secret_...` key or the legacy service_role JWT. Every pipeline
+ * script reads this one variable and never falls back to an anon or
+ * publishable key. A script that reads `ANON_KEY || SERVICE_KEY` picks the
+ * anon key whenever both are set; after a key rotation that key fails with
+ * 401 while the service key works, which looks like an expired service key.
  */
 
 'use strict';
@@ -117,7 +124,7 @@ function mapGrantToRow(g) {
     scoring_method:     g.scoringMethod || null,
     ai_summary:         g.aiSummary || null,
     why_it_matters:     g.whyItMatters || null,
-    is_new:             g.isNew ?? true,
+    is_new:             g.isNew === true,   // new awards only (application type 1 or 2); see poll-grants.js
     batch:              g.batch || g.addedDate || null,
     study_section:      g.studySection || null,
   };

@@ -1,0 +1,276 @@
+{
+  "_comment": "Example research interests for a fictional plant stress physiologist. Copy to topics.json and replace with your own field. After the copy, change topics only with scripts/topic-apply.js (see pipeline/README.md, Adding a topic).",
+  "version": 1,
+  "researcherHeader": "RESEARCHER: A plant physiologist (example profile) studying how crop plants sense and survive drought, heat and salt stress, from hormone signalling in guard cells to whole-plant water use.",
+  "calibrationHead": [
+    "\"Abscisic acid receptor mutants reveal how guard cells sense drought\" -> Relevance: 9.5, Surprise: 5.5",
+    "\"Crystal structure of an ABA receptor bound to a synthetic agonist\" -> Relevance: 8.5, Surprise: 8.0",
+    "\"Root hydraulic conductance falls within hours of soil drying\" -> Relevance: 7.5, Surprise: 5.0",
+    "\"Calcium waves link root salt sensing to shoot stomatal closure\" -> Relevance: 8.0, Surprise: 6.5",
+    "\"General review of plant abiotic stress responses\" -> Relevance: 5.5, Surprise: 2.5",
+    "\"Field trial of a drought-tolerant maize hybrid\" -> Relevance: 4.5, Surprise: 2.0",
+    "\"New cryo-EM method for membrane transporters (not plant)\" -> Relevance: 2.0, Surprise: 8.5",
+    "\"Soil microbiome survey across farm types\" -> Relevance: 3.5, Surprise: 3.0"
+  ],
+  "calibrationTail": [
+    "\"Structural biology of an unrelated bacterial enzyme\" -> Relevance: 1.0, Surprise: 2.0"
+  ],
+  "fadingHeading": "Lower priority (fading interests; score on the same scale, but these rarely merit more than 5):",
+  "topics": [
+    {
+      "id": "drought-signaling",
+      "label": "Drought and ABA signalling",
+      "status": "active",
+      "promptLine": "Abscisic acid (ABA) signalling, ABA receptors and drought sensing",
+      "searches": [
+        {
+          "label": "Drought signalling",
+          "term": "(drought[tiab] OR \"water deficit\"[tiab]) AND (signaling[tiab] OR signalling[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab])",
+          "order": 1
+        },
+        {
+          "label": "ABA receptors",
+          "term": "\"abscisic acid receptor\"[tiab] OR \"abscisic acid receptors\"[tiab] OR PYR1[tiab] OR \"PYR/PYL\"[tiab]",
+          "order": 2
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "stomata",
+      "label": "Stomata and guard cells",
+      "status": "active",
+      "promptLine": "Guard cell physiology, stomatal development and stomatal closure",
+      "searches": [
+        {
+          "label": "Guard cells",
+          "term": "\"guard cell\"[tiab] OR \"guard cells\"[tiab]",
+          "order": 3
+        },
+        {
+          "label": "Stomatal development",
+          "term": "\"stomatal development\"[tiab] OR \"stomatal density\"[tiab]",
+          "order": 4
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "root-water",
+      "label": "Root water uptake",
+      "status": "active",
+      "promptLine": "Root hydraulics, aquaporins and whole-plant water use",
+      "searches": [
+        {
+          "label": "Root hydraulics",
+          "term": "(\"root hydraulic\"[tiab] OR aquaporin*[tiab]) AND (plant*[tiab] OR root*[tiab])",
+          "order": 5
+        },
+        {
+          "label": "Water use efficiency",
+          "term": "\"water use efficiency\"[tiab] AND (crop*[tiab] OR plant*[tiab])",
+          "order": 6
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "heat-stress",
+      "label": "Heat stress",
+      "status": "active",
+      "promptLine": "Heat stress responses, heat shock factors and thermotolerance in crops",
+      "searches": [
+        {
+          "label": "Heat stress in crops",
+          "term": "(\"heat stress\"[tiab] OR thermotolerance[tiab]) AND (crop*[tiab] OR wheat[tiab] OR rice[tiab] OR maize[tiab])",
+          "order": 7
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "salt-stress",
+      "label": "Salt stress",
+      "status": "active",
+      "promptLine": "Salt and osmotic stress sensing and ion transport in plants",
+      "searches": [
+        {
+          "label": "Salt stress signalling",
+          "term": "(\"salt stress\"[tiab] OR salinity[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab]) NOT (marine[tiab] OR fish[tiab] OR aquaculture[tiab])",
+          "order": 8
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "stress-calcium",
+      "label": "Calcium and ROS signalling",
+      "status": "active",
+      "promptLine": "Calcium and reactive oxygen species (ROS) waves in long-distance stress signalling",
+      "searches": [
+        {
+          "label": "Calcium waves",
+          "term": "(\"calcium wave\"[tiab] OR \"calcium waves\"[tiab] OR \"ROS wave\"[tiab]) AND plant*[tiab]",
+          "order": 9
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "crop-modeling",
+      "label": "Crop yield modeling",
+      "status": "active",
+      "promptLine": "Crop yield modeling under climate scenarios, when mechanistic stress physiology is involved",
+      "searches": [
+        {
+          "label": "Crop yield modeling",
+          "term": "(\"crop model\"[tiab] OR \"crop models\"[tiab] OR \"yield model\"[tiab]) AND (drought[tiab] OR heat[tiab])",
+          "order": 10
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "phenotyping",
+      "label": "Stress phenotyping",
+      "status": "active",
+      "promptLine": "High-throughput and image-based phenotyping of stress traits",
+      "searches": [
+        {
+          "label": "Stress phenotyping",
+          "term": "(phenotyping[tiab] OR phenomics[tiab]) AND (drought[tiab] OR \"abiotic stress\"[tiab])",
+          "order": 11
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "stress-immunity",
+      "label": "Stress and immunity crosstalk",
+      "status": "active",
+      "promptLine": "Crosstalk between abiotic stress and plant immunity",
+      "searches": [
+        {
+          "label": "Stress-immunity crosstalk",
+          "term": "\"abiotic stress\"[tiab] AND (immunity[tiab] OR pathogen*[tiab]) AND plant*[tiab]",
+          "order": 12
+        }
+      ],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "hormone-crosstalk",
+      "label": "Hormone crosstalk",
+      "status": "active",
+      "promptLine": "Hormone crosstalk (ABA, ethylene, jasmonate, brassinosteroids) in stress responses",
+      "searches": [],
+      "origin": "seed",
+      "added": "2026-04-04",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    },
+    {
+      "id": "root-microbiome",
+      "label": "Root microbiome under drought",
+      "status": "active",
+      "promptLine": "Root microbiome effects on drought tolerance: controlled inoculation and mechanism studies are relevant; descriptive soil diversity surveys are LOW relevance (1 to 2.5).",
+      "searches": [
+        {
+          "label": "Root microbiome and drought",
+          "term": "(\"root microbiome\"[tiab] OR rhizosphere[tiab] OR \"plant growth-promoting\"[tiab]) AND (drought[tiab] OR \"water deficit\"[tiab])",
+          "order": 13
+        }
+      ],
+      "calibration": [
+        "\"Inoculation with a rhizobacterium improves wheat survival under drought\" -> Relevance: 7.0, Surprise: 6.0",
+        "\"Survey of soil bacterial diversity across farms\" -> Relevance: 1.5, Surprise: 2.0"
+      ],
+      "origin": "manual",
+      "added": "2026-10-29",
+      "history": [
+        {
+          "date": "2026-12-01",
+          "change": "seeded from the example file",
+          "by": "example"
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,14 @@
 // Vercel Serverless Function: POST /api/update-paper
 // Updates paper status fields: vault, summary request, done. Admin auth required.
+//
+// SUSPENDED 2026-10-12 (the site rework of that date): the library UI
+// no longer offers these actions. Queueing for the vault goes through
+// /api/save; summary requests are paused. The actions stay behind a
+// server-side flag rather than being deleted this cycle.
 
 'use strict';
+
+const ENABLE_LEGACY_ACTIONS = false;
 
 const { requireAdmin } = require('./_lib/auth');
 const { isConfigured, supabaseRequest, eqFilter, getConfig } = require('./_lib/supabase');
@@ -24,6 +31,10 @@ module.exports = async (req, res) => {
   if (!expected) return res.status(500).json({ error: 'Not configured' });
   if (!requireAdmin(req, expected)) {
     return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  if (!ENABLE_LEGACY_ACTIONS) {
+    return res.status(410).json({ error: 'Action disabled', message: 'Paper actions were suspended 2026-10-12.' });
   }
 
   const { paperId, action } = req.body || {};

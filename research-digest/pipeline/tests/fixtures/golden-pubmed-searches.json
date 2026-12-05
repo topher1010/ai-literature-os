@@ -1,0 +1,54 @@
+[
+  {
+    "label": "Drought signalling",
+    "term": "(drought[tiab] OR \"water deficit\"[tiab]) AND (signaling[tiab] OR signalling[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab])"
+  },
+  {
+    "label": "ABA receptors",
+    "term": "\"abscisic acid receptor\"[tiab] OR \"abscisic acid receptors\"[tiab] OR PYR1[tiab] OR \"PYR/PYL\"[tiab]"
+  },
+  {
+    "label": "Guard cells",
+    "term": "\"guard cell\"[tiab] OR \"guard cells\"[tiab]"
+  },
+  {
+    "label": "Stomatal development",
+    "term": "\"stomatal development\"[tiab] OR \"stomatal density\"[tiab]"
+  },
+  {
+    "label": "Root hydraulics",
+    "term": "(\"root hydraulic\"[tiab] OR aquaporin*[tiab]) AND (plant*[tiab] OR root*[tiab])"
+  },
+  {
+    "label": "Water use efficiency",
+    "term": "\"water use efficiency\"[tiab] AND (crop*[tiab] OR plant*[tiab])"
+  },
+  {
+    "label": "Heat stress in crops",
+    "term": "(\"heat stress\"[tiab] OR thermotolerance[tiab]) AND (crop*[tiab] OR wheat[tiab] OR rice[tiab] OR maize[tiab])"
+  },
+  {
+    "label": "Salt stress signalling",
+    "term": "(\"salt stress\"[tiab] OR salinity[tiab]) AND (plant*[tiab] OR Arabidopsis[tiab]) NOT (marine[tiab] OR fish[tiab] OR aquaculture[tiab])"
+  },
+  {
+    "label": "Calcium waves",
+    "term": "(\"calcium wave\"[tiab] OR \"calcium waves\"[tiab] OR \"ROS wave\"[tiab]) AND plant*[tiab]"
+  },
+  {
+    "label": "Crop yield modeling",
+    "term": "(\"crop model\"[tiab] OR \"crop models\"[tiab] OR \"yield model\"[tiab]) AND (drought[tiab] OR heat[tiab])"
+  },
+  {
+    "label": "Stress phenotyping",
+    "term": "(phenotyping[tiab] OR phenomics[tiab]) AND (drought[tiab] OR \"abiotic stress\"[tiab])"
+  },
+  {
+    "label": "Stress-immunity crosstalk",
+    "term": "\"abiotic stress\"[tiab] AND (immunity[tiab] OR pathogen*[tiab]) AND plant*[tiab]"
+  },
+  {
+    "label": "Root microbiome and drought",
+    "term": "(\"root microbiome\"[tiab] OR rhizosphere[tiab] OR \"plant growth-promoting\"[tiab]) AND (drought[tiab] OR \"water deficit\"[tiab])"
+  }
+]

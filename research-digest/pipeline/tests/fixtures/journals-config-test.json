@@ -1,0 +1,13 @@
+{
+  "_comment": "Frozen journals config for the pipeline tests (poll-journals.test.js). Not used by real runs.",
+  "pubmed_reldays": 10,
+  "pubmed_max": 500,
+  "journal_sweeps": [
+    { "label": "Plant Cell", "journal": "\"Plant cell\"[journal]" },
+    { "label": "J Exp Bot", "journal": "\"J Exp Bot\"[ta]" }
+  ],
+  "keyword_tiers": {
+    "high": ["drought", "abscisic acid", "~aba", "guard cell", "stomata"],
+    "medium": ["plant", "arabidopsis", "root", "water use"]
+  }
+}

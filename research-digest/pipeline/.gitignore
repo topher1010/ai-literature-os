@@ -1,0 +1,21 @@
+# Per-user configuration and pipeline state. The shipped templates are the
+# *.example.* files; the root .gitignore covers journals/grants configs,
+# prompts, seen-sets, embeddings and runs/.
+#
+# config/topics.json is your research interests. It is ignored here so a
+# public fork never publishes it; in a private fork, remove this line and
+# commit it, because its history entries record every topic change.
+config/topics.json
+config/topics.json.tmp
+config/topics.lock
+
+data/retry-queue.json
+data/retry-queue.json.lock
+data/.retry-queue-*.tmp
+data/topic-checks/
+data/drift-runs.json
+data/drift.lock
+data/drift-work/
+data/digest-qc/
+
+backups/

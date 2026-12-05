@@ -3,7 +3,7 @@
 
 'use strict';
 
-const { makeToken } = require('./_lib/auth');
+const { makeToken, tokensMatch } = require('./_lib/auth');
 
 module.exports = (req, res) => {
   if (req.method === 'OPTIONS') {
@@ -24,7 +24,7 @@ module.exports = (req, res) => {
     return;
   }
 
-  if (password !== expected) {
+  if (!tokensMatch(password, expected)) {
     res.status(401).json({ error: 'Invalid password' });
     return;
   }

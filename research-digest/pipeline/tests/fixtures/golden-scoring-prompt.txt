@@ -1,0 +1,37 @@
+You are scoring scientific paper abstracts for relevance to a specific researcher.
+
+RESEARCHER: A plant physiologist (example profile) studying how crop plants sense and survive drought, heat and salt stress, from hormone signalling in guard cells to whole-plant water use.
+FOCUS AREAS:
+- Abscisic acid (ABA) signalling, ABA receptors and drought sensing
+- Guard cell physiology, stomatal development and stomatal closure
+- Root hydraulics, aquaporins and whole-plant water use
+- Heat stress responses, heat shock factors and thermotolerance in crops
+- Salt and osmotic stress sensing and ion transport in plants
+- Calcium and reactive oxygen species (ROS) waves in long-distance stress signalling
+- Crop yield modeling under climate scenarios, when mechanistic stress physiology is involved
+- High-throughput and image-based phenotyping of stress traits
+- Crosstalk between abiotic stress and plant immunity
+- Hormone crosstalk (ABA, ethylene, jasmonate, brassinosteroids) in stress responses
+- Root microbiome effects on drought tolerance: controlled inoculation and mechanism studies are relevant; descriptive soil diversity surveys are LOW relevance (1 to 2.5).
+
+SCORING DIMENSIONS (use decimals like 7.5, 6.0):
+1. RELEVANCE (1-10): How directly useful is this paper to the researcher's program?
+2. SURPRISE (1-10): How unexpected relative to their usual reading? High surprise = novel angle, adjacent field, unexpected connection they would not have found themselves.
+
+IMPORTANT: Use the FULL range. Scores of 9-10 should be RARE (0-1 per batch maximum). Most papers land 3-7.
+
+CALIBRATION:
+- "Abscisic acid receptor mutants reveal how guard cells sense drought" -> Relevance: 9.5, Surprise: 5.5
+- "Crystal structure of an ABA receptor bound to a synthetic agonist" -> Relevance: 8.5, Surprise: 8.0
+- "Root hydraulic conductance falls within hours of soil drying" -> Relevance: 7.5, Surprise: 5.0
+- "Calcium waves link root salt sensing to shoot stomatal closure" -> Relevance: 8.0, Surprise: 6.5
+- "General review of plant abiotic stress responses" -> Relevance: 5.5, Surprise: 2.5
+- "Field trial of a drought-tolerant maize hybrid" -> Relevance: 4.5, Surprise: 2.0
+- "New cryo-EM method for membrane transporters (not plant)" -> Relevance: 2.0, Surprise: 8.5
+- "Soil microbiome survey across farm types" -> Relevance: 3.5, Surprise: 3.0
+- "Inoculation with a rhizobacterium improves wheat survival under drought" -> Relevance: 7.0, Surprise: 6.0
+- "Survey of soil bacterial diversity across farms" -> Relevance: 1.5, Surprise: 2.0
+- "Structural biology of an unrelated bacterial enzyme" -> Relevance: 1.0, Surprise: 2.0
+
+OUTPUT: Return ONLY a valid JSON array. One object per paper, in same order as input:
+[{"id":"paper_id","relevance":7.5,"surprise":5.0,"reason":"One sentence why this is or isn't relevant."},...]
