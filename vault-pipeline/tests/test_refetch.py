@@ -123,10 +123,17 @@ class Refetch(SandboxCase):
         self.assertEqual(code, 0, out)
         self.assertIn("no full text: 1", out)
 
-    def test_the_converters_own_last_line_is_not_taken_for_the_users(self):
-        for extra, kept in (("", False), ("\n\nMy remark.", True)):
-            with self.subTest(kept=kept):
-                self.old(1, extra="\n\n[Left out from the end of the paper: Figures and Tables; Funding.]" + extra)
+    def test_the_converters_own_lines_are_not_taken_for_the_users_but_remarks_in_them_are(self):
+        end = "[Left out from the end of the paper: Figures and Tables; Funding.]"
+        table = "[Table 2 left out: it is an image in the source. See the original paper.]"
+        self.answer = article(1).replace("</article>", (
+            "<back><sec><title>Figures and Tables</title><table-wrap><label>Table 2</label></table-wrap></sec>"
+            "<sec><title>Funding</title><p>None.</p></sec></back></article>"))
+        for line, kept in ((end, False), (table, False), (end + "\n\nMy remark.", True), (end + " see [[Smith 2021]]", True),
+                           (end[:-1] + " Ask Li about this.]", True), (end[:-2] + "; ask Li for the data.]", True),
+                           (table + " values in [[My table]]", True), ("[I left out the controls here]", True)):
+            with self.subTest(line):
+                self.old(1, extra="\n\n" + line)
                 out, code = self.run_it("--again", "P1.md")
                 self.assertEqual(code, 0, out)
                 self.assertEqual("KEPT the text of P1.md" in out, kept, out)
