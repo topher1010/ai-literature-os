@@ -71,6 +71,7 @@ except Exception:  # pragma: no cover
     _added_dates = None
 from jats_text import is_full_text, jats_to_markdown  # noqa: E402
 from pubmed_record import parse_article, status_fields, without_labels  # noqa: E402
+from text_compare import keeps_content  # noqa: E402
 
 # How the paper got into the vault: "manual" (default), or a label an importer
 # passes with --via (e.g. "digest-save"). Recorded in the sidecar, not the note.
@@ -1072,7 +1073,7 @@ def _free_path(filename, suffix):
     return path
 
 
-def _upgrade_stub_in_place(existing, body_md, status_label):
+def _upgrade_stub_in_place(existing, body_md, status_label, pmcid=None):
     """Replace an abstract-only stub's body with full text, preserving every other
     frontmatter field. Returns 'upgraded', 'skipped' or 'failed'."""
     existing_text = existing.read_text(encoding="utf-8")
@@ -1084,8 +1085,12 @@ def _upgrade_stub_in_place(existing, body_md, status_label):
     if len(body_md.split()) < 200:
         log(f"  Full text too short ({len(body_md.split())} words); not writing")
         return "skipped"
+    if not keeps_content(m.group(2), body_md, existing.name, log):
+        return "skipped"
     new_inner = _set_fm_field(fm_inner, "full_text", "true")
     new_inner = _set_fm_field(new_inner, "enrichment_status", status_label)
+    if pmcid:
+        new_inner = _set_fm_field(new_inner, "pmcid", pmcid)
     try:
         _replace_body(existing, "---\n" + new_inner + "\n---\n\n" + body_md.strip() + "\n", log)
     except NoteNotWritten as e:
@@ -1162,6 +1167,8 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
         ok, reason = _html_quality_ok(md, existing_body_words=len(old_body.split()))
         if not ok:
             log(f"  Quality gate REJECTED: {reason}; not writing")
+            return "skipped"
+        if not keeps_content(old_body, md, existing.name, log):
             return "skipped"
         if dry_run:
             log(f"  [DRY RUN] Would upgrade {existing.name} -> publisher-html ({reason})")
@@ -1354,6 +1361,36 @@ def make_vault_content(art, fulltext_md=None, fulltext_src=None, ris_abstract=No
     return write_frontmatter(fm, body)
 
 
+def find_vault_file_by_pmid(pmid):
+    for f in sorted(VAULT_DIR.glob("*.md")):
+        if not f.name.startswith("_"):
+            m = re.match(r'^---\n(.*?)\n---', f.read_text(encoding="utf-8", errors="replace"), re.DOTALL)
+            if m and re.search(rf'(?m)^pmid:\s*["\']?{pmid}["\']?\s*$', m.group(1)):
+                return f
+    return None
+
+
+def retry_full_text(pmid, existing, dry_run=False):
+    """Look again for the full text of a paper that is in the vault as an
+    abstract only. Returns 'upgraded', 'skipped' or 'failed'."""
+    log(f"  PMID {pmid} is in the vault as an abstract only ({existing.name}); looking for full text again")
+    known = re.search(r'(?m)^pmcid:\s*["\']?(PMC\d+)', existing.read_text(encoding="utf-8", errors="replace"))
+    LOOKUP_FAILURES.clear()
+    text, source, pmcid = fetch_best_jats(pmid, known_pmcid=known.group(1) if known else None)
+    if not text:
+        if LOOKUP_FAILURES:
+            LOOKUP_FAILED_PMIDS.append(pmid)
+        log("  Still no full text" + (" (the lookup failed; the nightly job tries again)" if LOOKUP_FAILURES else ""))
+        return "skipped"
+    if dry_run:
+        log(f"  [DRY RUN] Would upgrade {existing.name} -> {source} full text ({len(text)} chars)")
+        return "upgraded"
+    result = _upgrade_stub_in_place(existing, text, source, pmcid=pmcid)
+    if result == "upgraded":
+        log(f"  Upgraded {existing.name} -> {source} full text")
+    return result
+
+
 # ── Per-paper driver ───────────────────────────────────────────────────────────
 
 def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
@@ -1362,8 +1399,11 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
 
     # Dedup check by PMID
     if pmid in vault_pmids:
-        log(f"  PMID {pmid} already in vault — skipping")
-        return "skipped"
+        existing = find_vault_file_by_pmid(pmid)
+        if existing is None or not _is_abstract_only_stub(existing):
+            log(f"  PMID {pmid} already in vault — skipping")
+            return "skipped"
+        return retry_full_text(pmid, existing, dry_run)
 
     # Fetch PubMed metadata
     log(f"  Fetching PubMed: {pmid}")
@@ -1575,7 +1615,7 @@ def main():
             break
 
     log(f"\n{'='*60}")
-    log(f"Added: {counts['added']} | Skipped: {counts['skipped']} | "
+    log(f"Added: {counts['added']} | Upgraded: {counts['upgraded']} | Skipped: {counts['skipped']} | "
         f"Failed: {counts['failed']}")
     if LOOKUP_FAILED_PMIDS:
         log(f"Full-text lookup failed (abstract-only for now, nightly stub "

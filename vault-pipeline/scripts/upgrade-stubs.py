@@ -60,6 +60,7 @@ from urllib.request import urlopen
 import last_checked
 from fulltext_tier import fulltext_tier
 from jats_text import is_full_text, jats_to_markdown
+from text_compare import keeps_content
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 
@@ -319,13 +320,11 @@ def upgrade_file(filepath, dry_run=False):
         log(f"  Status is {fm.get('enrichment_status')!r} — skipping")
         return "skipped"
 
-    if fm.get("pmcid"):
-        log(f"  Already has PMCID {fm['pmcid']} — skipping")
-        return "skipped"
-
     # Look for full JATS text: NCBI PMC (re-check for a new PMCID), then Europe PMC.
-    log(f"  Checking PMC / Europe PMC for full text (PMID {pmid})...")
-    md, src, pmcid = fetch_best_jats(pmid)
+    # A known PMCID is no reason to skip: the paper is abstract-only because an
+    # earlier fetch failed, or because PMC had only the abstract at the time.
+    log(f"  Checking PMC / Europe PMC for full text (PMID {pmid}, {fm.get('pmcid') or 'no PMCID yet'})...")
+    md, src, pmcid = fetch_best_jats(pmid, known_pmcid=fm.get("pmcid"))
     if not md:
         # No body anywhere yet. If NCBI surfaced a PMCID (abstract-only in PMC),
         # save it for reference but keep status abstract-only.
@@ -341,6 +340,8 @@ def upgrade_file(filepath, dry_run=False):
         return "skipped"
 
     log(f"  {src.upper()} full text: {len(md)} chars")
+    if not keeps_content(body, md, filepath.name, log):
+        return "skipped"
 
     if dry_run:
         log(f"  [DRY RUN] Would upgrade to {src} status")
@@ -415,6 +416,9 @@ def upgrade_to_pmc(filepath, dry_run=False):
             _write_note(filepath, write_frontmatter(fm, body))
         return "skipped"
 
+    if not keeps_content(body, pmc_text, filepath.name, log):
+        return "skipped"
+
     log(f"  PMC full text: {pmc_len} chars (existing: {existing_len} chars) — upgrading")
 
     if dry_run:
@@ -479,6 +483,9 @@ def upgrade_html_to_jats(filepath, dry_run=False):
     old_tier = fulltext_tier(fm)
     if new_tier <= old_tier:
         log(f"  {src} (tier {new_tier}) not better than current (tier {old_tier}); keeping")
+        return "skipped"
+
+    if not keeps_content(body, md, filepath.name, log):
         return "skipped"
 
     log(f"  {src.upper()} full text: {len(md)} chars; upgrading from publisher-html")

@@ -48,6 +48,7 @@ from urllib.request import urlopen
 import last_checked
 from jats_text import is_full_text, jats_to_markdown
 from pubmed_record import parse_article, status_fields
+from text_compare import keeps_content
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
@@ -289,13 +290,13 @@ def upgrade_preprint(filepath, dry_run=False):
     if new_pmcid:
         log(f"  Fetching PMC full text: {new_pmcid}")
         pmc_text = fetch_pmc_text(new_pmcid)
-        if is_full_text(pmc_text):
+        if is_full_text(pmc_text) and keeps_content(body, pmc_text, filepath.name, log):
             log(f"  PMC full text: {len(pmc_text)} chars")
             fm["full_text"] = True
             fm["enrichment_status"] = "pmcid"
             new_body = "\n" + pmc_text + "\n"
         elif pmc_text:
-            log(f"  PMC returned abstract-only — keeping existing body text")
+            log(f"  Keeping existing body text (PMC gave only an abstract, or less than the note has)")
             fm["enrichment_status"] = fm.get("enrichment_status", "pubmed")
         else:
             log(f"  PMC fetch failed — keeping existing body")

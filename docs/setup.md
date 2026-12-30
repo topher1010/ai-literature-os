@@ -347,7 +347,7 @@ Saving a paper on the digest page sets a queue flag in Supabase. The importer th
 - **`qmd: command not found`**: `bun link` did not add it to `PATH`. Try `~/.bun/bin/qmd --version`.
 - **`OPENROUTER_API_KEY not set` or `VAULT_DIR not set`**: your shell did not export the env file. Load it with `set -a; source ~/.config/ai-literature-os.env; set +a` and re-run.
 - **`add-paper.py` reports `BioRxiv API error`**: `api.biorxiv.org` returns "Not available" for many papers, and the script falls back to fetching the page with curl. If curl also fails, check whether your network blocks biorxiv.org. A preprint that still fails is written abstract-only and retried by the nightly sync.
-- **`add-paper.py` reports `LOOKUP FAILED`**: a network or server error during the lookup. Re-run the command later, or let the nightly stub upgrade retry it.
+- **`add-paper.py` reports `LOOKUP FAILED`**: a network or server error during the lookup. Re-run the same command later (it upgrades the abstract-only note in place), or let the nightly stub upgrade retry it.
 - **`qmd update` fails with `UNIQUE constraint failed: documents.collection, documents.path`**: the patched `store.ts` is missing. Re-apply it (Step 3).
 - **`qmd embed` errors with `SQLITE_CONSTRAINT_UNIQUE`**: duplicate source files in the vault. Run `check-duplicates.py --auto-resolve` first; do not run `qmd cleanup` as a first resort (it destroys the embedding cache).
 - **Cluster generation produces a single huge cluster**: the vault is too small for Leiden to find structure (usually under 30 papers), or `--resolution` is too low. Try `--resolution 8.0` (what `sync-vault.sh` uses) or wait until you have more papers.

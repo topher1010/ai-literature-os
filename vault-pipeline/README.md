@@ -28,6 +28,7 @@ vault-pipeline/
 │   │   # shared modules, imported or sourced by the scripts above:
 │   ├── fulltext_tier.py        # The full-text ladder, in one place
 │   ├── jats_text.py            # The one JATS XML to Markdown converter
+│   ├── text_compare.py         # What would be lost if a paper's text were replaced
 │   ├── pubmed_record.py        # The one PubMed record reader (whole abstracts, types, retractions)
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)
 │   ├── last_checked.py         # Last-checked sidecar for the nightly upgraders (never raises)
@@ -59,7 +60,7 @@ One bad paper or one missing binary never stops the later steps. A step that fai
 
 ## Full-text ladder
 
-`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**, and the old file is saved to `$NAV_DIR/replaced-notes/` before its body is replaced:
+`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**, never to a version that lacks a section, a table or half of the old text, and the old file is saved to `$NAV_DIR/replaced-notes/` before its body is replaced:
 
 | Tier | `enrichment_status` | Source |
 |---|---|---|

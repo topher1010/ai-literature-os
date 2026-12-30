@@ -97,6 +97,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 - `add-paper.py --html` and `extract-mhtml.py` refuse to overwrite a body that is already tier 2 or 3.
 - `upgrade-stubs.py` runs three phases each night: abstract-only stubs to JATS, PDF text to longer JATS, and publisher HTML to JATS whenever a real body appears.
 - `check-duplicates.py` only keeps a copy from the highest tier present, and only moves a file whose text is already in the kept copy. An abstract never replaces full text, and a long PDF copy never evicts a cleaner HTML or JATS copy.
+- Before a body is replaced, `text_compare.py` compares the two texts. If the new one lacks a section, a table or half of the old text, the old text stays and a `WARNING` names what would have been lost.
 - `jats_text.py` is the one converter from JATS XML, used by intake and both upgraders. It keeps all body text (including an introduction outside any titled section, which gets the heading "Main text"), figure legends, tables as Markdown, boxes, lists and appendices, in document order. A table that does not convert leaves a line that says so. Images, the reference list and administrative back matter are left out.
 - Europe PMC is used to *discover* PMCIDs that PubMed has not linked yet; the text itself comes from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup.
 
