@@ -32,6 +32,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+# The /add-papers skill loads this file by path, so its folder may not be on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from safe_write import write_text as _write_note  # noqa: E402
+
 # --- CONFIGURATION ---
 
 
@@ -319,7 +323,7 @@ def upgrade_stub_with_pdf(stub_path, pdf_path):
                 fm_block, count=1, flags=re.MULTILINE,
             )
 
-        stub_path.write_text(fm_block + "\n" + new_body, encoding="utf-8")
+        _write_note(stub_path, fm_block + "\n" + new_body)
         return True, method, quality
     finally:
         if tmp_md.exists():
@@ -494,7 +498,7 @@ def main():
                 content = output_md.read_text(encoding="utf-8", errors="replace")
                 if not content.startswith("---"):
                     stub = generate_stub_frontmatter(source_path.stem, metadata)
-                    output_md.write_text(stub + "\n" + content, encoding="utf-8")
+                    _write_note(output_md, stub + "\n" + content)
                     log(f"  Added stub frontmatter")
             except Exception as e:
                 log(f"  Warning: could not add frontmatter: {e}")

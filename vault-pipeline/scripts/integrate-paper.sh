@@ -232,10 +232,11 @@ ${PAPER_TEXT}
     JSON_FILE=$(mktemp)
     printf '%s\n' "$JSON" > "$JSON_FILE"
     PATCH_STATUS=0
-    python3 - "$filepath" "$JSON_FILE" "$DRY_RUN" << 'PYPATCH' 2> >(tee -a "$LOG_FILE" >&2) || PATCH_STATUS=$?
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$filepath" "$JSON_FILE" "$DRY_RUN" << 'PYPATCH' 2> >(tee -a "$LOG_FILE" >&2) || PATCH_STATUS=$?
 import re, json, sys
 from pathlib import Path
 from datetime import date
+from safe_write import write_text
 
 MAX_TAGS, MAX_TAG_LEN = 15, 60
 MAX_FINDINGS, MAX_FINDING_LEN = 10, 600
@@ -334,7 +335,7 @@ else:
     fm_text = fm_text.rstrip() + "\n" + int_yaml + "\n"
 
 new_text = "---\n" + fm_text.strip() + "\n---" + after_fm
-filepath.write_text(new_text, encoding="utf-8")
+write_text(filepath, new_text)
 print(f"    Patched: tags={len(tags)}, findings={len(key_findings)}")
 PYPATCH
     rm -f "$JSON_FILE"

@@ -191,6 +191,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field  # noqa: E402
+from safe_write import write_text as _write_note  # noqa: E402
 
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
@@ -698,7 +699,7 @@ def enrich_file(filepath, dry_run=False, force=False):
             log("  [DRY RUN] Would set enrichment_status: failed")
             return "failed"
         fm["enrichment_status"] = "failed"
-        filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
+        _write_note(filepath, write_frontmatter(fm, body))
         log("  Set enrichment_status: failed")
         return "failed"
 
@@ -717,7 +718,7 @@ def enrich_file(filepath, dry_run=False, force=False):
         log("  [DRY RUN] Not written")
         return "skipped"
 
-    filepath.write_text(write_frontmatter(updated_fm, body), encoding="utf-8")
+    _write_note(filepath, write_frontmatter(updated_fm, body))
     log("  Saved")
     return "enriched"
 

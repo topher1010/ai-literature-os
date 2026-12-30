@@ -130,6 +130,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field  # noqa: E402
+from safe_write import write_text as _write_note  # noqa: E402
 
 
 def ncbi_get(endpoint, params):
@@ -427,7 +428,7 @@ def upgrade_preprint(filepath, dry_run=False):
         if fulltext_tier(fm) < 2:
             fm["enrichment_status"] = "pubmed"
 
-    filepath.write_text(write_frontmatter(fm, new_body), encoding="utf-8")
+    _write_note(filepath, write_frontmatter(fm, new_body))
     log(f"  Upgraded to published status")
 
     # Date-added sidecar: the preprint's entry was keyed by DOI; move it under

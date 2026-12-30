@@ -139,6 +139,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field  # noqa: E402
+from safe_write import write_text as _write_note  # noqa: E402
 
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
@@ -381,7 +382,7 @@ def upgrade_file(filepath, dry_run=False):
                 log(f"  [DRY RUN] Would save PMCID {pmcid}; no full body yet")
                 return "skipped"
             fm["pmcid"] = pmcid
-            filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
+            _write_note(filepath, write_frontmatter(fm, body))
             log(f"  Saved PMCID {pmcid} but no full body yet; staying abstract-only")
             return "skipped"
         log("  No full text found yet (PMC/EPMC)")
@@ -399,7 +400,7 @@ def upgrade_file(filepath, dry_run=False):
     fm["full_text"] = True
     fm["enrichment_status"] = src
     new_body = "\n" + md + "\n"
-    filepath.write_text(write_frontmatter(fm, new_body), encoding="utf-8")
+    _write_note(filepath, write_frontmatter(fm, new_body))
     log(f"  Upgraded to {src} status")
     return "upgraded"
 
@@ -449,7 +450,7 @@ def upgrade_to_pmc(filepath, dry_run=False):
                 log(f"  [DRY RUN] Would save PMCID {pmcid}; existing body kept")
                 return "skipped"
             fm["pmcid"] = pmcid
-            filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
+            _write_note(filepath, write_frontmatter(fm, body))
             log(f"  Saved PMCID but kept existing body")
         return "skipped"
 
@@ -460,7 +461,7 @@ def upgrade_to_pmc(filepath, dry_run=False):
         log(f"  PMC text ({pmc_len} chars) is not longer than existing ({existing_len} chars) — keeping existing")
         if not fm.get("pmcid"):
             fm["pmcid"] = pmcid
-            filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
+            _write_note(filepath, write_frontmatter(fm, body))
         return "skipped"
 
     log(f"  PMC full text: {pmc_len} chars (existing: {existing_len} chars) — upgrading")
@@ -474,7 +475,7 @@ def upgrade_to_pmc(filepath, dry_run=False):
     fm["full_text"] = True
     fm["enrichment_status"] = "pmcid"
     new_body = "\n" + pmc_text + "\n"
-    filepath.write_text(write_frontmatter(fm, new_body), encoding="utf-8")
+    _write_note(filepath, write_frontmatter(fm, new_body))
     log(f"  Upgraded PDF/pubmed text to PMC full text")
     return "upgraded"
 
@@ -540,7 +541,7 @@ def upgrade_html_to_jats(filepath, dry_run=False):
     fm["full_text"] = True
     fm["enrichment_status"] = src
     new_body = "\n" + md + "\n"
-    filepath.write_text(write_frontmatter(fm, new_body), encoding="utf-8")
+    _write_note(filepath, write_frontmatter(fm, new_body))
     log(f"  Upgraded publisher-html -> {src}")
     return "upgraded"
 

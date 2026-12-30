@@ -30,6 +30,7 @@ vault-pipeline/
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)
 │   ├── last_checked.py         # Last-checked sidecar for the nightly upgraders (never raises)
 │   ├── frontmatter_yaml.py     # The one frontmatter field writer (quoting rules)
+│   ├── safe_write.py           # Replace a note or index file without leaving half of it behind
 │   ├── claude_cli.py           # Resolve `claude`, run it with zero tools (Python)
 │   ├── resolve-claude.sh       # Same, for shell scripts
 │   └── empty-mcp.json          # Empty MCP config used by the zero-tool flags

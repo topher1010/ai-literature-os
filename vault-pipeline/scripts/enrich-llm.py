@@ -159,6 +159,7 @@ def write_frontmatter(fm, body):
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 # one_line also cleans the model's values in clean_llm_value below.
 from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
+from safe_write import write_text as _write_note  # noqa: E402
 
 
 _DOI_RE = re.compile(r'^10\.\d{4,9}/\S+$')
@@ -314,7 +315,7 @@ def enrich_file(filepath, dry_run=False):
     if not changes:
         log("  LLM extraction matched existing data — no changes")
         fm["enrichment_status"] = "llm"
-        filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
+        _write_note(filepath, write_frontmatter(fm, body))
         return "skipped"
 
     fm["enrichment_status"] = "llm"
@@ -322,7 +323,7 @@ def enrich_file(filepath, dry_run=False):
     for c in changes:
         log(f"  + {c}")
 
-    filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
+    _write_note(filepath, write_frontmatter(fm, body))
     log("  Saved (LLM-enriched)")
     return "enriched"
 
