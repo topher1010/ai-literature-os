@@ -950,13 +950,8 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
     content = write_frontmatter(fm, body)
 
     # Generate filename
-    filename = make_filename(art)
-    outpath = VAULT_DIR / filename
-
-    if outpath.exists():
-        stem = outpath.stem
-        outpath = VAULT_DIR / f"{stem}-preprint.md"
-        filename = outpath.name
+    outpath = _free_path(make_filename(art), "preprint")
+    filename = outpath.name
 
     status_label = "full-text" if jats_md else "abstract-only"
     log(f"  → {filename} [preprint, {status_label}]")
@@ -1191,6 +1186,17 @@ def _is_abstract_only_stub(path):
     return re.search(r'(?m)^enrichment_status:\s*"?abstract-only"?\s*$', head) is not None
 
 
+def _free_path(filename, suffix):
+    """Where to create a new note: `filename`, else name-suffix.md, else
+    name-suffix-2.md, -3, ... Never the path of an existing file."""
+    first = VAULT_DIR / filename
+    path, n = first, 1
+    while os.path.lexists(path):
+        path = first.with_name(f"{first.stem}-{suffix}{f'-{n}' if n > 1 else ''}.md")
+        n += 1
+    return path
+
+
 def _upgrade_stub_in_place(existing, body_md, status_label):
     """Replace an abstract-only stub's body with full text, preserving every other
     frontmatter field. Returns 'upgraded', 'skipped' or 'failed'."""
@@ -1321,11 +1327,8 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
         "related_papers": [],
     }
     content = write_frontmatter(fm, "\n" + md + "\n")
-    filename = make_filename(art)
-    outpath = VAULT_DIR / filename
-    if outpath.exists():
-        pmid_s = str(art.get("pmid") or "")
-        outpath = VAULT_DIR / f"{outpath.stem}-{pmid_s if _HTML_PMID_RE.match(pmid_s) else 'html'}.md"
+    pmid_s = str(art.get("pmid") or "")
+    outpath = _free_path(make_filename(art), pmid_s if _HTML_PMID_RE.match(pmid_s) else "html")
     if outpath.resolve().parent != VAULT_DIR.resolve():
         log(f"  Output path {outpath} is outside the vault directory; refusing")
         return "failed"
@@ -1524,14 +1527,8 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
     ris_abstract = (ris_record or {}).get("abstract")
 
     # Generate filename
-    filename = make_filename(art)
-    outpath = VAULT_DIR / filename
-
-    # Handle filename collision
-    if outpath.exists():
-        stem = outpath.stem
-        outpath = VAULT_DIR / f"{stem}-{art_pmid}.md"
-        filename = outpath.name
+    outpath = _free_path(make_filename(art), art_pmid)
+    filename = outpath.name
 
     content = make_vault_content(art, fulltext_md=fulltext_md,
                                  fulltext_src=fulltext_src, ris_abstract=ris_abstract)
