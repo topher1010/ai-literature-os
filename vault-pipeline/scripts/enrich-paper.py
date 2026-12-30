@@ -207,12 +207,18 @@ def ncbi_get(endpoint, params):
     time.sleep(RATE_LIMIT_DELAY)
     try:
         with urlopen(url, timeout=20) as r:
-            return r.read().decode("utf-8")
+            text = r.read().decode("utf-8", errors="replace")
+        if not text.strip():
+            log("  Empty reply from PubMed")
+            _net["failed"] = True
+            return None
+        return text
     except (OSError, HTTPException) as e:
         # OSError, not URLError: a read timeout raises a bare TimeoutError.
         log(f"  Network error: {e}")
-        # A 4xx other than 429 is an answer, not a network failure.
-        if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code != 429):
+        # Only a 404 is an answer. A 403 is a block or a filtering proxy, and
+        # a 400 or 408 says nothing about the paper.
+        if not (isinstance(e, HTTPError) and e.code == 404):
             _net["failed"] = True
         return None
 
@@ -654,11 +660,23 @@ def merge_pubmed(fm, art):
     return fm, changes
 
 
+def read_note(path):
+    """The note's text, or None (with an ERROR line) if it cannot be read. One
+    bad file must not stop the others."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        log(f"  ERROR: cannot read {path.name}, skipped: {e}")
+        return None
+
+
 def enrich_file(filepath, dry_run=False, force=False):
     filepath = Path(filepath)
     log(f"\n{'[DRY RUN] ' if dry_run else ''}-- {filepath.name}")
 
-    text = filepath.read_text(encoding="utf-8")
+    text = read_note(filepath)
+    if text is None:
+        return "failed"
     fm, body = parse_frontmatter(text)
 
     if not fm:
@@ -737,7 +755,10 @@ def main():
         targets = sorted(f for f in VAULT_DIR.glob("*.md") if not f.name.startswith("_"))
         if not args.force:
             def needs_enrichment(p):
-                fm, _ = parse_frontmatter(p.read_text(encoding="utf-8"))
+                text = read_note(p)
+                if text is None:
+                    return False
+                fm, _ = parse_frontmatter(text)
                 # Skip preprint and in-review papers — handled by sibling scripts
                 if fm.get("status") in ("preprint", "in-review"):
                     return False

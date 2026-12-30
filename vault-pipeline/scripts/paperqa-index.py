@@ -24,7 +24,10 @@ tags, etc.); a real body change from upgrade-stubs.py / upgrade-preprints.py
 shifts the hash and forces re-index.
 
 Pass --rebuild to force a full re-index from scratch. It embeds every paper
-again, which is billed.
+again, which is billed. If some papers fail during a rebuild, the new index is
+incomplete until later runs fill it in, so the previous one is kept next to it
+as docs.pkl.bak and indexed-files.json.bak (rename both to go back). The copies
+are removed once a run ends with the index matching the vault.
 
 If the vault looks empty, or more than half of an index of 100 or more papers
 would be removed, nothing is changed: an unmounted or wrong VAULT_DIR looks
@@ -55,9 +58,12 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
 import sys
 import pickle  # noqa: S403 - PaperQA2's index format requires this
 from pathlib import Path
+
+from safe_write import replacing, write_text
 
 
 def _env_path(name: str, required: bool = True, default: Path | None = None) -> Path | None:
@@ -86,6 +92,7 @@ if not os.environ.get("OPENROUTER_API_KEY"):
 
 INDEX_FILE = INDEX_DIR / "docs.pkl"
 INDEXED_FILES = INDEX_DIR / "indexed-files.json"
+BACKUPS = [(f, f.with_name(f.name + ".bak")) for f in (INDEX_FILE, INDEXED_FILES)]
 
 from paperqa import Docs, Settings  # noqa: E402
 from paperqa.settings import ParsingSettings, MultimodalOptions  # noqa: E402
@@ -264,11 +271,10 @@ async def build_index() -> int:
     errors = []
 
     for i, (paper_path, current_hash, reason) in enumerate(to_index, 1):
-        meta = parse_yaml_frontmatter(paper_path)
-        citation = make_citation(meta, paper_path.stem)
         tag = "NEW " if reason == "new" else "CHGD"
         print(f"[{i:3d}/{len(to_index)}] {tag} {paper_path.name[:60]}")
         try:
+            citation = make_citation(parse_yaml_frontmatter(paper_path), paper_path.stem)
             key = file_key(paper_path)
             await docs.aadd(
                 paper_path,
@@ -301,12 +307,15 @@ async def build_index() -> int:
             print(f"  {name}: {err}")
 
     if changed:
+        # Keep the first backup: a second failed rebuild must not replace the
+        # last complete index with a partial one.
+        if rebuild and errors and all(f.exists() and not bak.exists() for f, bak in BACKUPS):
+            for f, bak in BACKUPS:
+                shutil.copy2(f, bak)
         print(f"\nSaving index to {INDEX_FILE}...")
-        with open(INDEX_FILE, "wb") as f:
+        with replacing(INDEX_FILE) as f:
             pickle.dump(docs, f)
-        INDEXED_FILES.write_text(
-            json.dumps(dict(sorted(indexed.items())), indent=2)
-        )
+        write_text(INDEXED_FILES, json.dumps(dict(sorted(indexed.items())), indent=2))
         print(f"Index size: {INDEX_FILE.stat().st_size / 1024 / 1024:.1f} MB")
     if errors:
         print(f"ERROR: {len(errors)} of {len(to_index)} paper(s) could not be indexed; "
@@ -314,8 +323,13 @@ async def build_index() -> int:
     if unidentified:
         print(f"ERROR: the index still holds {unidentified} deleted or outdated paper version(s) from before "
               f"document keys were recorded, and answers may cite them. Run paperqa-index.py --rebuild once.")
+    if rebuild and errors and all(bak.exists() for _, bak in BACKUPS):
+        print(f"ERROR: the rebuild is incomplete ({len(indexed)} of {len(papers)} papers). The previous index is "
+              f"kept as {BACKUPS[0][1].name} and {BACKUPS[1][1].name} in {INDEX_DIR}; rename both to go back.")
     if errors or unidentified:
         return 1
+    for _, bak in BACKUPS:
+        bak.unlink(missing_ok=True)
     print("Done.")
     return 0
 
