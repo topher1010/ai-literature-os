@@ -161,9 +161,9 @@ def unaccounted(old, *sources):
             return not re.search(r"\S", piece) or _exact(piece) in exact
         return bare in short or len(bare) >= 20 and any(bare in w or _in_pieces(bare, w) for w in whole)
 
-    foreign = []
+    foreign, before, text = [], "", ""
     for line in old.splitlines():
-        text = line.strip()
+        before, text = text, line.strip()   # a paragraph can run over several lines
         if not text or _exact(line) in exact or _GENERATED.match(text) or re.fullmatch(r"\|(?: ?:?-+:? ?\|)+", text):
             continue
         # A bold label at the start, a heading and a list mark are the converter's.
@@ -174,7 +174,7 @@ def unaccounted(old, *sources):
             continue
         text = re.sub(r"^(?:- |\d+\. )", "", text)
         cells = [c.replace("\\|", "|") for c in re.split(r"(?<!\\)\|", text.strip("|"))] if text.startswith("|") else [text]
-        if not all(found(c) for c in cells):
+        if not all(found(c) for c in cells) and not (before and len(cells) == 1 and found(f"{before} {text}")):
             foreign.append(line.strip())
     return foreign
 

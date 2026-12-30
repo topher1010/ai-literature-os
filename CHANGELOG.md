@@ -4,17 +4,20 @@
 
 ### Text that was missing (do this once if your vault is older than December 30, 2026)
 
-**`refetch-fulltext.py --dry-run`, then `refetch-fulltext.py`.** Papers from PubMed Central could lack their introduction, all figure legends and tables. The command fetches them again, saves the old files and keeps your tags and properties. Then run `refetch-fulltext.py --notices` to flag retracted papers. Changed notes are embedded again, which is billed. If you also need the PaperQA2 rebuild described below, do it after this. See [`vault-pipeline/README.md`](vault-pipeline/README.md#re-fetching-papers-you-already-have).
+**`refetch-fulltext.py --dry-run`, then `refetch-fulltext.py`.** Papers from PubMed Central could lack their introduction, all figure legends and tables. The command fetches them again, saves the old files and keeps your tags and properties. Then run `refetch-fulltext.py --notices` to flag retracted papers. If you never write in your paper notes, also run `refetch-fulltext.py --unedited` once: without it, papers that came from a PDF or a publisher page before this version keep their text, because nothing shows whether you edited it. Changed notes are embedded again, which is billed. If you also need the PaperQA2 rebuild described below, do it after this. See [`vault-pipeline/README.md`](vault-pipeline/README.md#re-fetching-papers-you-already-have).
 
-- **Whole papers.** `jats_text.py` replaces three copies of the converter. It keeps text outside titled sections, legends, tables, boxes and appendices, in order and once. On 135 open-access papers from 12 journals, words kept from the article body went from 83% (Science) and 88% (PNAS) to 100%.
+- **Whole papers.** `jats_text.py` replaces three copies of the converter. It keeps text outside titled sections, legends, tables, boxes and appendices, in order and once. On 135 open-access papers from 12 journals, words kept from the article body went from 83% (Science) and 88% (PNAS) to 100%. Data availability and Cochrane's study tables are kept too; other sections at the end are named in a last line.
+- **Numbers and equations keep their value.** A reference number is always apart from the word or value before it (`0.05.[36]`, not `0.0536`), powers are marked (`10^-3`), and equations keep their brackets. An equation that has no safe form in one line leaves a line that says so.
+- **What you write in a note is never replaced.** If a note holds anything that its source does not account for, even one word, its text is left alone and the note is listed (`KEPT`). See [`vault-pipeline/README.md`](vault-pipeline/README.md#what-happens-to-text-you-wrote-in-a-note).
+- **Corrections, retraction notices, comments, replies and supplements** are no longer filed as the paper they are about, and that paper can still be added. A PubMed record is accepted only if its abstract is in the text.
 - **Whole abstracts.** `pubmed-helper.py`, which `/critique` and `/science-search` rely on, stopped at the first italic or superscript. In 198 recent abstracts from nine journals, 78 had lost more than a tenth of their words; now none does.
 - **Retractions, expressions of concern and corrections** are recorded in the note (`retracted`, `notices`, `publication_types`) and shown by the helper and both skills. Reviews are no longer stored as `type: primary`.
-- **PDFs are matched by title, authors and text**, not by the first DOI printed in them. A PDF that does not match stays separate, with a `WARNING`. A PDF with almost no text (a scan) never fills a paper.
-- **Upgrades compare content.** A new version that lacks a section, a table or half of the old text is refused, with a `WARNING`.
-- **Failed lookups are retried** also when the PMC number is known, by the nightly job and by adding the paper again.
+- **PDFs are matched by title, authors and text**, not by the first DOI printed in them. A PDF that does not match stays separate, with a `WARNING`. A PDF with almost no text (a scan) never fills a paper and gets no note; image markers and repeated lines do not count as text. Another PDF under an old file name is a new document.
+- **Upgrades compare content.** A new version that lacks a section, a table or half of the old text is refused.
+- **Failed lookups are retried** also when the PMC number is known, by the nightly job and by adding the paper again. An error page or an empty reply counts as a failed lookup, not as "no full text".
 - **Imports report what is missing.** DOIs in RIS files and `--file` lists are looked up, an accession number counts as a PMID only if the title matches, and `add-paper.py` exits 1 if anything was not found. `convert-vault.py` handles `.PDF` and same-named files in different folders, and exits 1 if a file could not be converted.
-- **The duplicate check** gives the kept copy the tags, key findings and properties of the copy it moves.
-- **An unfinished PaperQA2 `--rebuild`** stays beside the index in use and goes on at the next `--rebuild`.
+- **The duplicate check** gives the kept copy the tags, key findings and properties of the copy it moves, multi-line ones included.
+- **An unfinished PaperQA2 `--rebuild`** stays beside the index in use and goes on at the next `--rebuild`. An index that cannot be read is an `ERROR`; it no longer starts a full, billed rebuild by itself.
 
 ### Do once if you already run this pipeline
 

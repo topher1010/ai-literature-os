@@ -199,7 +199,7 @@ def _row(parts):
         if kind == "table" and before[0] in ("(", "[", "{"):    # the source has its brackets
             text = text[1:-1] if after[0] in (")", "]", "}") else text[1:]
         if kind == "frac" and (before[1] != "op" or after[1] != "op" or before[0][-1:] in ("/", "^", "\u00f7")
-                               or after[0][:1] in tuple("([{|\u2016\u2225\u27e8/")):
+                               or after[0][:1] in _BIG - {"\u00d7"} | set("([{|\u2016\u2225\u27e8/\u2207\u2202\u0394\u2206\u25b3\u221a")):
             text = f"({text})"
         both_digits = out[-1:].isdigit() and text[:1].isdigit() and before[1] == kind == "num"
         if out and re.match(r"[\w)\]}|]", out[-1]) and re.match(r"[\w\u221a\u2211\u220f\u222b\u2202\u2207\u221e]", text) \
@@ -283,7 +283,7 @@ def _math(el):
             if script == "\u00b0":
                 text += script
             elif script:
-                simple = re.fullmatch(rf"[{_DASH}+]?[^\W_]+|[*\u2217\u2032\u2020]", script)
+                simple = re.fullmatch(rf"[{_DASH}+]?[^\W_]+|[*\u2217\u2032\u2020\u221e]", script)
                 whole = _group(script)
                 half = whole == script and any(script.count(a) != script.count(b) for a, b in ("()", "[]", "{}"))
                 text += mark + (script if simple or half else whole if whole[:1] == "(" and whole[-1:] == ")" else f"({script})")
