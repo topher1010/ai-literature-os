@@ -351,7 +351,8 @@ def main():
         log(f"ERROR: Source directory not found: {SOURCE_DIR}")
         sys.exit(1)
 
-    VAULT_DIR.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        VAULT_DIR.mkdir(parents=True, exist_ok=True)
 
     manifest = load_manifest()
     vault_dois = build_vault_doi_index()

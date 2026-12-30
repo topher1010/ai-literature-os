@@ -74,7 +74,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 | `pubmed` | `enrich-paper.py`, `convert-vault.py` | PubMed metadata; full text, if any, from PDF conversion. |
 | `llm` | `enrich-llm.py` | Metadata extracted by an LLM for a paper PubMed could not match. |
 | `abstract-only` | `add-paper.py` | No full text yet. The nightly stub upgrade re-checks these. |
-| `failed` | `enrich-paper.py` | PubMed lookup found no match. `enrich-llm.py` picks these up. In-press papers and papers already enriched by the LLM are never stamped `failed`. |
+| `failed` | `enrich-paper.py` | PubMed lookup found no match. `enrich-llm.py` picks these up. A lookup that failed on a network error is not a "no match": the note is left unchanged and retried. In-press papers and papers already enriched by the LLM are never stamped `failed`. |
 
 `fulltext_tier.py` also recognizes `user-supplied-xml` and `arxiv-preprint` (top tier) for files you add by hand; no shipped script sets them.
 

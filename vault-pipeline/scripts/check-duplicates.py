@@ -23,6 +23,9 @@ Usage:
     # Auto-resolve: keep best canonical, delete others
     python check-duplicates.py --auto-resolve
 
+    # Preview an auto-resolve; changes nothing
+    python check-duplicates.py --auto-resolve --dry-run
+
 Required env: VAULT_DIR.
 
 Canonical-pick scoring (see pick_canonical) is metadata-driven:
@@ -278,6 +281,8 @@ def main():
     parser.add_argument("--stats", action="store_true", help="Print registry statistics")
     parser.add_argument("--auto-resolve", action="store_true",
                         help="Auto-delete duplicates, keeping the best copy")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="With --auto-resolve: report what would happen, change nothing")
     args = parser.parse_args()
 
     if args.stats:
@@ -288,7 +293,7 @@ def main():
     if args.auto_resolve:
         registry = build_registry()
         print_stats(registry)
-        auto_resolve_duplicates(registry)
+        auto_resolve_duplicates(registry, dry_run=args.dry_run)
         return 0
 
     if args.all:

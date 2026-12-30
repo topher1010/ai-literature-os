@@ -35,7 +35,8 @@ import datetime
 from pathlib import Path
 from urllib.request import urlopen
 from urllib.parse import urlencode
-from urllib.error import URLError
+from http.client import HTTPException
+from urllib.error import HTTPError
 import xml.etree.ElementTree as ET
 
 # ── Configuration ──────────────────────────────────────────────────────────────
@@ -194,14 +195,24 @@ from frontmatter_yaml import append_field as _append_field  # noqa: E402
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
 
+# Set when a request in the current paper's lookup got no usable answer. A
+# lookup that failed is not a paper PubMed does not have, so enrich_file()
+# writes nothing for it (same flag as upgrade-stubs.py / upgrade-preprints.py).
+_net = {"failed": False}
+
+
 def ncbi_get(endpoint, params):
     url = f"{NCBI_BASE}/{endpoint}?{urlencode(params)}"
     time.sleep(RATE_LIMIT_DELAY)
     try:
         with urlopen(url, timeout=20) as r:
             return r.read().decode("utf-8")
-    except URLError as e:
+    except (OSError, HTTPException) as e:
+        # OSError, not URLError: a read timeout raises a bare TimeoutError.
         log(f"  Network error: {e}")
+        # A 4xx other than 429 is an answer, not a network failure.
+        if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code != 429):
+            _net["failed"] = True
         return None
 
 
@@ -213,7 +224,9 @@ def search_pmids(query):
         return []
     try:
         return json.loads(data)["esearchresult"]["idlist"]
-    except Exception:
+    except Exception as e:
+        log(f"  Unusable PubMed search reply: {type(e).__name__}: {e}")
+        _net["failed"] = True
         return []
 
 
@@ -227,6 +240,7 @@ def fetch_article(pmid):
         return _parse_xml(article) if article is not None else None
     except ET.ParseError as e:
         log(f"  XML parse error: {e}")
+        _net["failed"] = True
         return None
 
 
@@ -654,10 +668,17 @@ def enrich_file(filepath, dry_run=False, force=False):
         log("  Grant file -- skipping PubMed lookup")
         return "skipped"
 
+    _net["failed"] = False
     art, strategy = find_pubmed_record(fm, filepath, body=body, force=force)
 
     if strategy == "already_enriched":
         return "skipped"
+
+    if art is None and _net["failed"]:
+        # Could not check is not "checked, nothing found". Leave the note
+        # exactly as it is; the next run tries again.
+        log("  PubMed lookup failed on a network error; note left unchanged")
+        return "unchecked"
 
     if art is None:
         log(f"  No PubMed match ({strategy})")
@@ -672,6 +693,9 @@ def enrich_file(filepath, dry_run=False, force=False):
             return "failed"
         if fm.get("status") == "in-press":
             log("  in-press paper without PMID — not stamping failed (will retry on next cycle)")
+            return "failed"
+        if dry_run:
+            log("  [DRY RUN] Would set enrichment_status: failed")
             return "failed"
         fm["enrichment_status"] = "failed"
         filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
@@ -742,7 +766,7 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    counts = {"enriched": 0, "skipped": 0, "failed": 0}
+    counts = {"enriched": 0, "skipped": 0, "failed": 0, "unchecked": 0}
     failed = []
 
     for f in targets:
@@ -760,6 +784,9 @@ def main():
         f"Failed: {counts['failed']}")
     if failed:
         log(f"No match: {', '.join(failed)}")
+    if counts["unchecked"]:
+        log(f"WARNING: {counts['unchecked']} paper(s) could not be checked (network error); "
+            f"notes unchanged, retried on the next run")
 
 
 if __name__ == "__main__":

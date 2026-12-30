@@ -8,7 +8,7 @@
 # Run from cron (see ../cron/example-crontab) or manually:
 #
 #   sync-vault.sh                  # Normal run
-#   sync-vault.sh --dry-run        # Preview only
+#   sync-vault.sh --dry-run        # Preview conversion and dedup; changes nothing but the logs
 #   sync-vault.sh --skip-integrate # Skip Claude-CLI steps (LLM enrichment + integration)
 #   sync-vault.sh --skip-pqa       # Skip PaperQA2 index rebuild
 #
@@ -67,8 +67,10 @@ echo "=== Vault Sync Started: $(date) ===" >> "$LOGFILE"
 "$VENV_PYTHON" "$CONVERTER" "$@" >> "$LOGFILE" 2>&1
 
 # Step 1b: Duplicate check — auto-resolve any PMID/DOI conflicts after conversion
+DEDUP_ARGS=(--auto-resolve)
+if [[ "$*" == *"--dry-run"* ]]; then DEDUP_ARGS+=(--dry-run); fi
 echo "--- Duplicate check + auto-resolve ---" >> "$LOGFILE"
-"$VENV_PYTHON" "$DEDUP_CHECK" --auto-resolve >> "$LOGFILE" 2>&1
+"$VENV_PYTHON" "$DEDUP_CHECK" "${DEDUP_ARGS[@]}" >> "$LOGFILE" 2>&1
 
 # Step 1c: Tier 2 enrichment (PubMed metadata)
 if [[ "$*" != *"--dry-run"* ]]; then
