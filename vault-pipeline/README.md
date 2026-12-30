@@ -21,12 +21,17 @@ vault-pipeline/
 │   ├── pqa-query.sh / .py      # PaperQA2 query wrapper
 │   ├── qmd-openrouter.sh       # QMD wrapper that routes embeddings via OpenRouter
 │   ├── pubmed-helper.py        # PubMed E-utilities CLI used by the skills
+│   ├── refetch-fulltext.py     # Get missing text and retraction notices for papers you already have
 │   ├── extract-mhtml.py        # Full text from a browser-saved .mhtml page (manual)
 │   ├── extract-organism.py     # Organism facet sidecar from PubMed MeSH (on demand)
 │   ├── added-dates-backfill.py # Fill gaps in the date-added sidecar
 │   ├── parse-endnote.py        # Extract PMIDs from Endnote XML (one-off utility)
 │   │   # shared modules, imported or sourced by the scripts above:
 │   ├── fulltext_tier.py        # The full-text ladder, in one place
+│   ├── jats_text.py            # The one JATS XML to Markdown converter
+│   ├── note_fields.py          # Read the fields that identify a paper, without a YAML parser
+│   ├── text_compare.py         # What would be lost if a paper's text were replaced
+│   ├── pubmed_record.py        # The one PubMed record reader (whole abstracts, types, retractions)
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)
 │   ├── last_checked.py         # Last-checked sidecar for the nightly upgraders (never raises)
 │   ├── frontmatter_yaml.py     # The one frontmatter field writer (quoting rules)
@@ -57,7 +62,7 @@ One bad paper or one missing binary never stops the later steps. A step that fai
 
 ## Full-text ladder
 
-`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**, and the old file is saved to `$NAV_DIR/replaced-notes/` before its body is replaced:
+`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**, never to a version that lacks a section, a table or half of the old text, never over [anything you wrote](#what-happens-to-text-you-wrote-in-a-note), and the old file is saved to `$NAV_DIR/replaced-notes/` before its body is replaced:
 
 | Tier | `enrichment_status` | Source |
 |---|---|---|
@@ -81,6 +86,42 @@ One bad paper or one missing binary never stops the later steps. A step that fai
 
 For publishers that block scripted access but render in your browser, save the full-text page as `.mhtml` and run `extract-mhtml.py PAGE.mhtml --into NOTE.md` (`--dry-run` first). Check the page is the right paper before writing.
 
+## Re-fetching papers you already have
+
+If your vault was built before December 30, 2026, papers from PubMed Central can lack their introduction (when it has no section title), figure legends and tables, and retractions were not recorded. `refetch-fulltext.py` fetches them again:
+
+```bash
+refetch-fulltext.py --dry-run --limit 20   # see what would change
+refetch-fulltext.py --limit 100            # do 100 papers; run it again to go on
+refetch-fulltext.py --notices              # every paper with a PMID: retractions, concerns, corrections, types
+```
+
+- It saves the old file to `$NAV_DIR/replaced-notes/` and keeps your tags and properties.
+- It leaves a note alone, and lists it as `KEPT`, if the note holds anything that PMC and PubMed do not account for; see [What happens to text you wrote in a note](#what-happens-to-text-you-wrote-in-a-note).
+- An answer from PMC that is not an article (an error page, an empty reply) counts as "no answer", and the paper is tried again on the next run.
+- It asks NCBI for at most two papers per second. For more than about 100 papers, run it at night (US Eastern time) or at the weekend, as NCBI asks, and not while the nightly sync is running.
+- Stop it with Ctrl-C at any time. Progress is in `$NAV_DIR/_refetch.json`, and `--again` ignores it.
+- Every changed note is embedded again by the next sync, in both indexes, which is billed.
+- Papers from PDFs, publisher pages and bioRxiv are covered only by `--notices`. Run that mode now and then: nothing else notices that a paper was retracted after you added it.
+
+## What happens to text you wrote in a note
+
+A script replaces the text of a note (re-fetching, the nightly upgrades, a PDF for an abstract, adding a paper again) only if it knows that nobody has written in it:
+
+1. **The text is exactly as the pipeline wrote it.** Every text that a script writes is listed by checksum in `$NAV_DIR/_pipeline-texts.txt`. One added word takes the note off the list.
+2. **Or the source accounts for all of it.** For a note that is not on the list, every line must be in the article's XML, the PubMed abstract or the PDF that would replace it. This covers notes from before the list existed.
+
+Otherwise the text stays as it is, and the log says `KEPT the text of ...`, quotes the first place it could not account for, and lists all such notes at the end of the run (`Left alone, ...`). This holds for a sentence, a single word, a changed number, a `[[link]]`, a callout, a task, a tag or a highlight. The same happens when the new version would lack a section, a table or half of the old text.
+
+What it does not do:
+
+- Text you **deleted** from a note comes back with the next version.
+- A remark that is word for word a line of the paper counts as the paper's.
+- PDF, publisher-page and preprint notes from before the list existed cannot be checked, because their source is not fetched again. They are left alone. If you never write in your notes, say so once with `refetch-fulltext.py --unedited`; for single notes, give the files. It changes no note, and the old file is still saved before any later replacement.
+- The header is not covered. See [Step 6 of the setup](../docs/setup.md#step-6-real-vault) for what happens to properties.
+
+`refetch-fulltext.py` and its `--notices` mode add the older notes that they find unedited to the list.
+
 ## Sidecars in `$NAV_DIR`
 
 Derived data never goes into paper frontmatter: any frontmatter write changes the file hash and makes QMD re-embed the paper on the next sync. `$NAV_DIR` is outside `$VAULT_DIR` and is not indexed.
@@ -90,7 +131,8 @@ Derived data never goes into paper frontmatter: any frontmatter write changes th
 | `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper, recomputed in full on every run. Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it (a broken vector store looks exactly like that). |
 | `_topic-*.md`, `_topic-cache.json` | `cluster-vault-graph.py` | Topic clusters (`Papers: N (core: X, related: Y)`; size a cluster by core) and the label cache. |
 | `_index.md` | `generate-index.py` | One-row-per-paper index. |
-| `_manifest.json` | `convert-vault.py` | Converted sources; `skip: true` blocks a source permanently. |
+| `_manifest.json` | `convert-vault.py` | Converted sources, with the checksum of each file. `skip: true` blocks a source for as long as the file is the same. |
+| `_pipeline-texts.txt` | every script that writes a note's text | Checksums of the texts the pipeline wrote. Without it, fewer notes are upgraded; none is at risk. |
 | `_added-dates.json` | `add-paper.py`, `upgrade-preprints.py`, `added-dates-backfill.py` | `{pmid or "doi:<doi>": {pmid, doi, file, added, via, basis}}`. Never overwritten; writers lock `_added-dates.json.lock`. Keep `.lock` and `.tmp.*` out of git. |
 | `_organism-facet.json` | `extract-organism.py` (on demand) | Organism per paper (`human`, `mouse`, `rat`, ...; multi-valued) from raw PubMed MeSH check-tags, keyword fallback for unindexed papers. No LLM calls. |
 | `_last-checked.json` | `upgrade-preprints.py`, `upgrade-stubs.py` (`last_checked.py`) | `{scope: {file name: UTC time}}`, scope `upgrade-preprints` or `upgrade-stubs`. Each `--batch N` run takes the N least recently checked candidates (never checked first), so every paper is eventually checked. A check is recorded whether or not it found anything, but not when it failed on a network error (that paper comes first next run) and never under `--dry-run`. Missing or corrupt reads as empty with one log line; the next record replaces a corrupt file and keeps it as `.corrupt`. Writers lock `_last-checked.json.lock`. Disposable: deleting it only resets the rotation. |

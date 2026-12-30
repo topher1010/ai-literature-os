@@ -24,18 +24,24 @@ tags, etc.); a real body change from upgrade-stubs.py / upgrade-preprints.py
 shifts the hash and forces re-index.
 
 Pass --rebuild to force a full re-index from scratch. It embeds every paper
-again, which is billed. If some papers fail during a rebuild, the new index is
-incomplete until later runs fill it in, so the previous one is kept next to it
-as docs.pkl.bak and indexed-files.json.bak (rename both to go back). The copies
-are removed once a run ends with the index matching the vault.
+again, which is billed. The current index stays in use until the new one has
+every paper that the current one has. If the rebuild falls short of that, because
+the credit ran out for example, what it did is saved as docs.pkl.partial and
+indexed-files.json.partial, and the next --rebuild goes on from there. Runs
+without --rebuild do not touch it. Delete the two files to start over.
 
 If the vault looks empty, or more than half of an index of 100 or more papers
 would be removed, nothing is changed: an unmounted or wrong VAULT_DIR looks
 exactly like that. Use --rebuild if the papers really are gone.
 
+If the index exists but cannot be read, or one of its two files is missing,
+nothing is changed either: embedding every paper again is billed, so only
+--rebuild does it.
+
 Exit code: 0 when the index matches the vault, 1 when a paper could not be
 indexed (the others are still saved, and it is retried next run), when stale
-text could not be removed, or when the run refused to remove papers.
+text could not be removed, when the index cannot be read, or when the run
+refused to remove papers.
 
 Required env: VAULT_DIR, OPENROUTER_API_KEY.
 Optional env:
@@ -58,7 +64,6 @@ import asyncio
 import hashlib
 import json
 import os
-import shutil
 import sys
 import pickle  # noqa: S403 - PaperQA2's index format requires this
 from pathlib import Path
@@ -92,7 +97,8 @@ if not os.environ.get("OPENROUTER_API_KEY"):
 
 INDEX_FILE = INDEX_DIR / "docs.pkl"
 INDEXED_FILES = INDEX_DIR / "indexed-files.json"
-BACKUPS = [(f, f.with_name(f.name + ".bak")) for f in (INDEX_FILE, INDEXED_FILES)]
+PARTIAL_INDEX = INDEX_DIR / "docs.pkl.partial"
+PARTIAL_FILES = INDEX_DIR / "indexed-files.json.partial"
 
 from paperqa import Docs, Settings  # noqa: E402
 from paperqa.settings import ParsingSettings, MultimodalOptions  # noqa: E402
@@ -147,10 +153,10 @@ def file_key(path: Path) -> str:
     return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
 
 
-def load_index_sidecar() -> dict[str, dict]:
-    if not INDEXED_FILES.exists():
+def load_index_sidecar(path: Path = INDEXED_FILES) -> dict[str, dict]:
+    if not path.exists():
         return {}
-    raw = json.loads(INDEXED_FILES.read_text())
+    raw = json.loads(path.read_text())
     if isinstance(raw, dict):
         # Older sidecars map the name straight to the body hash.
         return {name: v if isinstance(v, dict) else {"body": v, "dockey": None}
@@ -163,7 +169,7 @@ def load_index_sidecar() -> dict[str, dict]:
             if p.exists():
                 migrated[fname] = {"body": body_hash(p), "dockey": None}
         return migrated
-    return {}
+    raise ValueError(f"{path.name} does not hold a list of papers")
 
 
 def remove_stale(docs, indexed: dict[str, dict], superseded: set[str]) -> tuple[int, int]:
@@ -221,17 +227,29 @@ async def build_index() -> int:
     docs = Docs()
     indexed: dict[str, dict] = {}
 
-    if not rebuild and INDEX_FILE.exists() and INDEXED_FILES.exists():
-        print("Loading existing index...")
+    # Embedding every paper again is billed, so it is never done unasked because
+    # a file is damaged or missing.
+    if not rebuild and INDEX_FILE.exists() != INDEXED_FILES.exists():
+        lost = INDEX_FILE if INDEXED_FILES.exists() else INDEXED_FILES
+        print(f"ERROR: {lost} is missing, and the index cannot be used without it. Nothing was changed. "
+              f"Put the file back, or run --rebuild (embeds every paper again, billed).")
+        return 1
+
+    going_on = rebuild and PARTIAL_INDEX.exists() and PARTIAL_FILES.exists()
+    source, sidecar = (PARTIAL_INDEX, PARTIAL_FILES) if going_on else (INDEX_FILE, INDEXED_FILES)
+    if going_on or not rebuild and INDEX_FILE.exists() and INDEXED_FILES.exists():
+        print("Going on with the rebuild that was not finished..." if going_on else "Loading existing index...")
         try:
-            with open(INDEX_FILE, "rb") as f:
+            with open(source, "rb") as f:
                 docs = pickle.load(f)  # noqa: S301
-            indexed = load_index_sidecar()
+            indexed = load_index_sidecar(sidecar)
             print(f"  Loaded: {len(indexed)} papers already indexed")
         except Exception as e:
-            print(f"  WARNING: could not load existing index ({e}), rebuilding from scratch")
-            docs = Docs()
-            indexed = {}
+            what = f"Move the two .partial files out of {INDEX_DIR} and run --rebuild again to start over" if going_on \
+                else "Put back a copy that works, or run --rebuild"
+            print(f"ERROR: {source.name} or {sidecar.name} cannot be read ({type(e).__name__}: {e}). "
+                  f"Nothing was changed. {what} (embeds every paper again, billed).")
+            return 1
     elif rebuild:
         print("--rebuild: starting from scratch")
     else:
@@ -306,30 +324,34 @@ async def build_index() -> int:
         for name, err in errors:
             print(f"  {name}: {err}")
 
-    if changed:
-        # Keep the first backup: a second failed rebuild must not replace the
-        # last complete index with a partial one.
-        if rebuild and errors and all(f.exists() and not bak.exists() for f, bak in BACKUPS):
-            for f, bak in BACKUPS:
-                shutil.copy2(f, bak)
-        print(f"\nSaving index to {INDEX_FILE}...")
-        with replacing(INDEX_FILE) as f:
+    # Papers that a search finds today and would not find in the rebuilt index.
+    would_miss = []
+    if rebuild and INDEX_FILE.exists():
+        try:
+            would_miss = [n for n in load_index_sidecar() if n in names and n not in indexed]
+        except ValueError:
+            pass   # the old index is unusable: nothing is lost with it
+    if changed or going_on:
+        index_file, files_file = (PARTIAL_INDEX, PARTIAL_FILES) if would_miss else (INDEX_FILE, INDEXED_FILES)
+        print(f"\nSaving index to {index_file}...")
+        with replacing(index_file) as f:
             pickle.dump(docs, f)
-        write_text(INDEXED_FILES, json.dumps(dict(sorted(indexed.items())), indent=2))
-        print(f"Index size: {INDEX_FILE.stat().st_size / 1024 / 1024:.1f} MB")
+        write_text(files_file, json.dumps(dict(sorted(indexed.items())), indent=2))
+        print(f"Index size: {index_file.stat().st_size / 1024 / 1024:.1f} MB")
+        if going_on and not would_miss:
+            PARTIAL_INDEX.unlink()
+            PARTIAL_FILES.unlink()
     if errors:
         print(f"ERROR: {len(errors)} of {len(to_index)} paper(s) could not be indexed; "
               f"they are retried on the next run")
     if unidentified:
         print(f"ERROR: the index still holds {unidentified} deleted or outdated paper version(s) from before "
               f"document keys were recorded, and answers may cite them. Run paperqa-index.py --rebuild once.")
-    if rebuild and errors and all(bak.exists() for _, bak in BACKUPS):
-        print(f"ERROR: the rebuild is incomplete ({len(indexed)} of {len(papers)} papers). The previous index is "
-              f"kept as {BACKUPS[0][1].name} and {BACKUPS[1][1].name} in {INDEX_DIR}; rename both to go back.")
+    if would_miss:
+        print(f"ERROR: the rebuild is not finished ({len(indexed)} of {len(papers)} papers). The index in use is "
+              f"unchanged. Run --rebuild again to go on; what is done is not billed again.")
     if errors or unidentified:
         return 1
-    for _, bak in BACKUPS:
-        bak.unlink(missing_ok=True)
     print("Done.")
     return 0
 

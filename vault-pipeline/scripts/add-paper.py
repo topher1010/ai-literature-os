@@ -69,6 +69,10 @@ try:
     import added_dates as _added_dates
 except Exception:  # pragma: no cover
     _added_dates = None
+from jats_text import article_root, is_full_text, jats_to_markdown  # noqa: E402
+from note_fields import notice_kind  # noqa: E402
+from pubmed_record import parse_article, status_fields, without_labels  # noqa: E402
+from text_compare import keeps_content, report_left_alone, share_found, text_runs  # noqa: E402
 
 # How the paper got into the vault: "manual" (default), or a label an importer
 # passes with --via (e.g. "digest-save"). Recorded in the sidecar, not the note.
@@ -84,19 +88,10 @@ EPMC_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 BIORXIV_API = "https://api.biorxiv.org/details"
 RATE_LIMIT_DELAY = 0.4   # stay under 3 req/sec
 
-# MeSH terms too generic to be useful
-GENERIC_MESH = {
-    "Animals", "Mice", "Rats", "Humans", "Male", "Female", "Adult",
-    "Middle Aged", "Aged", "Young Adult", "Adolescent", "Child", "Infant",
-    "Mice, Inbred C57BL", "Mice, Knockout", "Mice, Transgenic",
-    "Disease Models, Animal", "Rats, Sprague-Dawley", "Rats, Wistar",
-    "Cells, Cultured", "Random Allocation", "Time Factors", "Body Weight",
-    "Body Mass Index", "Dose-Response Relationship, Drug",
-}
-
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
-    "volume", "issue", "pages", "doi", "type", "lab", "full_text",
+    "volume", "issue", "pages", "doi", "type", "publication_types", "retracted",
+    "notices", "lab", "full_text",
     "enrichment_status", "status", "subtopics", "key_findings",
     "related_papers",
 ]
@@ -169,16 +164,25 @@ def parse_ris(filepath):
                 if val.lower() not in ("et al.", "et al"):
                     authors.append(val)
             elif tag in ("PM", "PMID", "AN"):
-                # AN = Accession Number (Endnote's PMID field)
-                # PM/PMID = explicit PubMed ID tag
-                if val.strip().isdigit():
+                # PM/PMID = explicit PubMed ID tag. AN = accession number, which
+                # is the PMID in an Endnote export from PubMed and some other
+                # database's number elsewhere; resolve_ris() checks the title.
+                if val.strip().isdigit() and (tag != "AN" or not current.get("pmid")):
                     current["pmid"] = val.strip()
+                    current["pmid_is_explicit"] = tag != "AN"
+            elif tag == "UR":
+                m = re.search(r"doi\.org/(10\.\d+/\S+)", val)
+                if m and not current.get("doi"):
+                    current["doi"] = m.group(1)
+                m = re.search(r"pubmed(?:\.gov|\.ncbi\.nlm\.nih\.gov)?/(\d+)", val)
+                if m and not current.get("pmid"):
+                    current["pmid"], current["pmid_is_explicit"] = m.group(1), True
             elif tag == "C2":
                 # C2 = PMCID in Endnote exports (e.g. "PMC4254958")
                 pmcid_val = val.strip()
                 if pmcid_val.startswith("PMC") or pmcid_val.isdigit():
                     current["pmcid_ris"] = pmcid_val
-            elif tag == "TI":
+            elif tag in ("TI", "T1"):
                 current["title"] = val
             elif tag == "AB":
                 current["abstract"] = val
@@ -295,7 +299,7 @@ def fetch_pubmed(pmid):
     try:
         root = ET.fromstring(data)
         article = root.find(".//PubmedArticle")
-        return _parse_pubmed_xml(article) if article is not None else None
+        return parse_article(article) if article is not None else None
     except ET.ParseError as e:
         log(f"  XML parse error (PubMed): {e}")
         return None
@@ -331,7 +335,7 @@ def resolve_to_pmid(raw):
     m = re.match(r'https?://(?:www\.)?pubmed\.ncbi\.nlm\.nih\.gov/(\d+)', raw)
     if m:
         return m.group(1)
-    m = re.match(r'https?://doi\.org/(10\.\d+/\S+)$', raw)
+    m = re.match(r'(?:https?://(?:dx\.)?doi\.org/|doi:\s*)(10\.\d+/\S+)$', raw, re.IGNORECASE)
     doi = m.group(1) if m else (raw if re.match(r'^10\.\d+/\S+$', raw) else None)
     if doi:
         log(f"  Resolving DOI via esearch: {doi}")
@@ -345,68 +349,6 @@ def resolve_to_pmid(raw):
     return None
 
 
-def _parse_pubmed_xml(article):
-    out = {}
-
-    pmid_el = article.find(".//PMID")
-    out["pmid"] = pmid_el.text if pmid_el is not None else None
-
-    title_el = article.find(".//ArticleTitle")
-    if title_el is not None:
-        out["title"] = "".join(title_el.itertext()).strip().rstrip(".")
-
-    abstract_els = article.findall(".//AbstractText")
-    out["abstract"] = " ".join("".join(el.itertext()) for el in abstract_els).strip()
-
-    authors = []
-    for author in article.findall(".//Author"):
-        last = author.findtext("LastName", "")
-        fore = author.findtext("ForeName", "")
-        if not last:
-            collective = author.findtext("CollectiveName", "")
-            if collective:
-                authors.append(collective)
-            continue
-        if fore and fore[-1].isalpha() and (len(fore) <= 2 or fore[-2] == " "):
-            fore += "."
-        authors.append(f"{fore} {last}".strip() if fore else last)
-    out["authors"] = authors
-
-    journal_el = article.find(".//Journal")
-    if journal_el is not None:
-        out["journal"] = journal_el.findtext("Title", "")
-        ji = journal_el.find(".//JournalIssue")
-        if ji is not None:
-            out["volume"] = ji.findtext("Volume") or ""
-            out["issue"] = ji.findtext("Issue") or ""
-            pd = ji.find("PubDate")
-            if pd is not None:
-                year_str = pd.findtext("Year") or pd.findtext("MedlineDate", "")[:4]
-                out["year"] = int(year_str) if year_str.isdigit() else None
-
-    out["pages"] = article.findtext(".//MedlinePgn") or ""
-
-    id_list = article.find(".//PubmedData/ArticleIdList")
-    if id_list is None:
-        id_list = article.find(".//ArticleIdList")
-    if id_list is not None:
-        for id_el in id_list.findall("ArticleId"):
-            if id_el.get("IdType") == "doi":
-                out["doi"] = id_el.text
-            elif id_el.get("IdType") == "pmc":
-                out["pmcid"] = id_el.text
-
-    major, minor = [], []
-    for heading in article.findall(".//MeshHeading"):
-        desc = heading.find("DescriptorName")
-        if desc is None or desc.text in GENERIC_MESH:
-            continue
-        (major if desc.get("MajorTopicYN") == "Y" else minor).append(desc.text)
-    out["mesh_terms"] = (major + minor)[:10]
-
-    return out
-
-
 # ── PMC full text ──────────────────────────────────────────────────────────────
 
 def fetch_pmc_text(pmcid):
@@ -416,73 +358,20 @@ def fetch_pmc_text(pmcid):
     data = ncbi_get("efetch.fcgi", {
         "db": "pmc", "id": pmcid_num, "retmode": "xml",
     }, track=True)
-    if not data:
+    return _article(data, "NCBI efetch")
+
+
+def _article(data, server):
+    """An answer as Markdown, or None. Anything that is not an article (an error
+    page, an empty reply) is a failed lookup, not "there is no full text"."""
+    if data is None:
         return None
     try:
-        root = ET.fromstring(data)
-        return _jats_to_markdown(root)
-    except ET.ParseError as e:
-        log(f"  XML parse error (PMC): {e}")
+        return jats_to_markdown(article_root(data))
+    except ValueError as e:
+        log(f"  {server}: {e}")
+        LOOKUP_FAILURES.append(server)
         return None
-
-
-def _jats_to_markdown(root):
-    """Convert JATS XML to readable markdown text."""
-    parts = []
-
-    def text_of(el, sep=" "):
-        """Recursively collect text from an element."""
-        chunks = []
-        if el.text:
-            chunks.append(el.text.strip())
-        for child in el:
-            chunks.append(text_of(child, sep))
-            if child.tail:
-                chunks.append(child.tail.strip())
-        return sep.join(c for c in chunks if c)
-
-    def process_section(sec, depth=2):
-        """Recursively process a <sec> element."""
-        title_el = sec.find("title")
-        if title_el is not None:
-            title_text = text_of(title_el)
-            if title_text:
-                parts.append(f"\n{'#' * depth} {title_text}\n")
-
-        for child in sec:
-            tag = child.tag
-            if tag == "title":
-                continue  # already handled
-            elif tag == "p":
-                para = text_of(child)
-                if para and len(para) > 10:
-                    parts.append(para + "\n")
-            elif tag == "sec":
-                process_section(child, depth + 1)
-            elif tag in ("fig", "table-wrap"):
-                # Skip figures and tables
-                continue
-            elif tag == "list":
-                for item in child.findall("list-item"):
-                    item_text = text_of(item)
-                    if item_text:
-                        parts.append(f"- {item_text}")
-                parts.append("")
-
-    # Abstract
-    for abstract in root.findall(".//abstract"):
-        abs_text = text_of(abstract)
-        if abs_text:
-            parts.append("## Abstract\n")
-            parts.append(abs_text + "\n")
-
-    # Body sections
-    body = root.find(".//body")
-    if body is not None:
-        for sec in body.findall("sec"):
-            process_section(sec)
-
-    return "\n".join(parts).strip() if parts else None
 
 
 # ── Europe PMC full text ─────────────────────────────────────────────────────
@@ -520,12 +409,7 @@ def fetch_epmc_fulltext(pmcid):
     pmcid_norm = pmcid if str(pmcid).startswith("PMC") else f"PMC{pmcid}"
     data = http_get_retry(f"{EPMC_BASE}/{pmcid_norm}/fullTextXML", timeout=60,
                           label="EPMC fullTextXML", track=True)
-    if not data or "<" not in data:
-        return None
-    try:
-        return _jats_to_markdown(ET.fromstring(data))
-    except ET.ParseError:
-        return None
+    return _article(data, "EPMC fullTextXML")
 
 
 def fetch_best_jats(pmid, known_pmcid=None):
@@ -541,10 +425,10 @@ def fetch_best_jats(pmid, known_pmcid=None):
     if not pmcid:
         return None, None, None
     pmc_text = fetch_pmc_text(pmcid)
-    if pmc_text and pmc_text.count('\n## ') > 1:
+    if is_full_text(pmc_text):
         return pmc_text, src, pmcid
     epmc_text = fetch_epmc_fulltext(pmcid)
-    if epmc_text and epmc_text.count('\n## ') > 1:
+    if is_full_text(epmc_text):
         return epmc_text, "epmc", pmcid
     return None, None, pmcid
 
@@ -858,9 +742,11 @@ def fetch_biorxiv_jats(art):
 
     try:
         root = ET.fromstring(data)
-        md = _jats_to_markdown(root)
-        if md:
-            log(f"  JATS XML parsed: {len(md)} chars")
+        md = jats_to_markdown(root)
+        if not is_full_text(md):
+            log("  JATS XML has no text beyond the abstract")
+            return None
+        log(f"  JATS XML parsed: {len(md)} chars")
         return md
     except ET.ParseError as e:
         log(f"  JATS XML parse error: {e}")
@@ -894,7 +780,7 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
         if dry_run:
             log(f"  [DRY RUN] Would upgrade {existing.name} -> biorxiv full text ({len(jats_md)} chars)")
             return "upgraded"
-        result = _upgrade_stub_in_place(existing, jats_md, "biorxiv")
+        result = _upgrade_stub_in_place(existing, jats_md, "biorxiv", abstract=lambda: art.get("abstract"))
         if result == "upgraded":
             log(f"  Upgraded {existing.name} -> biorxiv full text")
         return result
@@ -924,7 +810,7 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
     fm["issue"]   = None
     fm["pages"]   = None
     fm["doi"]     = art.get("doi", doi)
-    fm["type"]    = "primary"
+    fm["type"]    = "preprint"
     fm["lab"]     = None
 
     if jats_md:
@@ -960,7 +846,7 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
         log(f"  [DRY RUN] Would write {len(content)} chars")
         return "added"
 
-    outpath.write_text(content, encoding="utf-8")
+    _create_note(outpath, content)
     _record_added(fm.get("pmid"), doi, outpath)
 
     # Update index
@@ -1198,9 +1084,42 @@ def _free_path(filename, suffix):
     return path
 
 
-def _upgrade_stub_in_place(existing, body_md, status_label):
+def _same_title(a, b):
+    """Whether two titles are the same apart from markup, case and a subtitle.
+    "Correction: ..." is not the title of the paper it corrects."""
+    if notice_kind(a) != notice_kind(b):
+        return False
+    a, b = (re.sub(r"[\W_]+", "", (t or "").lower()) for t in (a, b))
+    short, long = sorted((a, b), key=len)
+    return len(short) >= 15 and (short in long or share_found(short, text_runs(long)) >= 0.8)
+
+
+def resolve_ris(rec):
+    """The PMID of a RIS record, or None with the reason in the log. A number in
+    the file counts only if PubMed's title for it is the record's title: any
+    database's accession number can look like a PMID."""
+    name = rec.get("title") or rec.get("doi") or "(no title)"
+    pmid, doi = rec.get("pmid"), re.sub(r"^(https?://(dx\.)?doi\.org/|doi:\s*)", "", rec.get("doi", "").strip(), flags=re.I)
+    if pmid and rec.get("pmid_is_explicit") and not rec.get("title") and not doi:
+        return pmid   # labelled as a PMID, and nothing to check it against
+    if pmid:
+        art = fetch_pubmed(pmid)
+        if art and (_same_title(art.get("title"), rec.get("title"))
+                    or doi and (art.get("doi") or "").lower() == doi.lower()):
+            return pmid
+        log(f"  {name[:70]}: {pmid} is not this paper's PMID"
+            + (f" (PubMed: {art.get('title', '')[:60]!r})" if art else " (no record came back from PubMed)"))
+    if doi:
+        return resolve_to_pmid(doi)
+    if not pmid:
+        log(f"  {name[:70]}: no PMID and no DOI")
+    return None
+
+
+def _upgrade_stub_in_place(existing, body_md, status_label, pmcid=None, abstract=None):
     """Replace an abstract-only stub's body with full text, preserving every other
-    frontmatter field. Returns 'upgraded', 'skipped' or 'failed'."""
+    frontmatter field. `abstract` is a function that returns what the stub was
+    made from. Returns 'upgraded', 'skipped' or 'failed'."""
     existing_text = existing.read_text(encoding="utf-8")
     m = re.match(r'^---\n(.*?)\n---\n?(.*)$', existing_text, re.DOTALL)
     if not m:
@@ -1210,8 +1129,12 @@ def _upgrade_stub_in_place(existing, body_md, status_label):
     if len(body_md.split()) < 200:
         log(f"  Full text too short ({len(body_md.split())} words); not writing")
         return "skipped"
+    if not keeps_content(m.group(2), body_md, existing.name, log, more=abstract):
+        return "skipped"
     new_inner = _set_fm_field(fm_inner, "full_text", "true")
     new_inner = _set_fm_field(new_inner, "enrichment_status", status_label)
+    if pmcid:
+        new_inner = _set_fm_field(new_inner, "pmcid", pmcid)
     try:
         _replace_body(existing, "---\n" + new_inner + "\n---\n\n" + body_md.strip() + "\n", log)
     except NoteNotWritten as e:
@@ -1289,6 +1212,8 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
         if not ok:
             log(f"  Quality gate REJECTED: {reason}; not writing")
             return "skipped"
+        if not keeps_content(old_body, md, existing.name, log):
+            return "skipped"
         if dry_run:
             log(f"  [DRY RUN] Would upgrade {existing.name} -> publisher-html ({reason})")
             return "upgraded"
@@ -1321,7 +1246,7 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
         "year": art.get("year"), "journal": art.get("journal", ""),
         "volume": art.get("volume") or None, "issue": art.get("issue") or None,
         "pages": art.get("pages") or None, "doi": art.get("doi") or doi,
-        "type": "primary", "lab": None,
+        **status_fields(art), "lab": None,
         "full_text": True, "enrichment_status": "publisher-html",
         "subtopics": art.get("mesh_terms", []) or [],
         "key_findings": key_findings_from_abstract(art.get("abstract", "")),
@@ -1337,7 +1262,7 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
     if dry_run:
         log(f"  [DRY RUN] Would create {outpath.name} [publisher-html] ({reason})")
         return "added"
-    outpath.write_text(content, encoding="utf-8")
+    _create_note(outpath, content)
     _record_added(art.get("pmid"), doi, outpath)
     vault_dois.add(doi.lower())
     if art.get("pmid"):
@@ -1367,7 +1292,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
-from safe_write import NoteNotWritten, replace_body as _replace_body  # noqa: E402
+from safe_write import NoteNotWritten, create_note as _create_note, replace_body as _replace_body  # noqa: E402
 
 
 # ── File generation ────────────────────────────────────────────────────────────
@@ -1408,6 +1333,7 @@ def make_filename(art):
 
 def key_findings_from_abstract(abstract, n=4):
     """Extract key sentences from abstract for key_findings."""
+    abstract = without_labels(abstract)
     if not abstract:
         return []
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', abstract)
@@ -1446,12 +1372,12 @@ def make_vault_content(art, fulltext_md=None, fulltext_src=None, ris_abstract=No
     fm["issue"]   = art.get("issue") or None
     fm["pages"]   = art.get("pages") or None
     fm["doi"]     = art.get("doi") or None
-    fm["type"]    = "primary"
+    fm.update(status_fields(art))
     fm["lab"]     = None
 
     # Determine full_text and enrichment_status. The caller already verified the
     # JATS text has real body sections (beyond Abstract); fall back to abstract-only.
-    if fulltext_md and fulltext_md.count('\n## ') > 1:
+    if is_full_text(fulltext_md):
         fm["full_text"]         = True
         fm["enrichment_status"] = fulltext_src or "pmcid"
     else:
@@ -1479,6 +1405,37 @@ def make_vault_content(art, fulltext_md=None, fulltext_src=None, ris_abstract=No
     return write_frontmatter(fm, body)
 
 
+def find_vault_file_by_pmid(pmid):
+    for f in sorted(VAULT_DIR.glob("*.md")):
+        if not f.name.startswith("_"):
+            m = re.match(r'^---\n(.*?)\n---', f.read_text(encoding="utf-8", errors="replace"), re.DOTALL)
+            if m and re.search(rf'(?m)^pmid:\s*["\']?{pmid}["\']?\s*$', m.group(1)):
+                return f
+    return None
+
+
+def retry_full_text(pmid, existing, dry_run=False):
+    """Look again for the full text of a paper that is in the vault as an
+    abstract only. Returns 'upgraded', 'skipped' or 'failed'."""
+    log(f"  PMID {pmid} is in the vault as an abstract only ({existing.name}); looking for full text again")
+    known = re.search(r'(?m)^pmcid:\s*["\']?(PMC\d+)', existing.read_text(encoding="utf-8", errors="replace"))
+    LOOKUP_FAILURES.clear()
+    text, source, pmcid = fetch_best_jats(pmid, known_pmcid=known.group(1) if known else None)
+    if not text:
+        if LOOKUP_FAILURES:
+            LOOKUP_FAILED_PMIDS.append(pmid)
+        log("  Still no full text" + (" (the lookup failed; the nightly job tries again)" if LOOKUP_FAILURES else ""))
+        return "skipped"
+    if dry_run:
+        log(f"  [DRY RUN] Would upgrade {existing.name} -> {source} full text ({len(text)} chars)")
+        return "upgraded"
+    result = _upgrade_stub_in_place(existing, text, source, pmcid=pmcid,
+                                    abstract=lambda: (fetch_pubmed(pmid) or {}).get("abstract"))
+    if result == "upgraded":
+        log(f"  Upgraded {existing.name} -> {source} full text")
+    return result
+
+
 # ── Per-paper driver ───────────────────────────────────────────────────────────
 
 def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
@@ -1487,8 +1444,11 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
 
     # Dedup check by PMID
     if pmid in vault_pmids:
-        log(f"  PMID {pmid} already in vault — skipping")
-        return "skipped"
+        existing = find_vault_file_by_pmid(pmid)
+        if existing is None or not _is_abstract_only_stub(existing):
+            log(f"  PMID {pmid} already in vault — skipping")
+            return "skipped"
+        return retry_full_text(pmid, existing, dry_run)
 
     # Fetch PubMed metadata
     log(f"  Fetching PubMed: {pmid}")
@@ -1501,6 +1461,10 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
     art_doi  = (art.get("doi") or "").lower()
     art_title = art.get("title", "")[:65]
     log(f"  Found: {art_title}")
+    if art.get("retracted"):
+        log(f"  WARNING: PMID {art_pmid} IS RETRACTED. {'; '.join(art.get('notices') or [])}")
+    elif art.get("notices"):
+        log(f"  NOTE: {'; '.join(art['notices'])}")
 
     # Dedup check by DOI
     if art_doi and art_doi in vault_dois:
@@ -1541,7 +1505,7 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
         log(f"  [DRY RUN] Would write {len(content)} chars")
         return "added"
 
-    outpath.write_text(content, encoding="utf-8")
+    _create_note(outpath, content)
     _record_added(art_pmid, art_doi, outpath)
 
     # Update index so subsequent papers in this batch don't duplicate
@@ -1563,7 +1527,7 @@ def main():
     parser.add_argument("--ris", metavar="FILE",
                         help="RIS file to import")
     parser.add_argument("--file", metavar="FILE",
-                        help="Text file with one PMID per line")
+                        help="Text file with one PMID, DOI or PubMed/doi.org URL per line")
     parser.add_argument("--biorxiv", nargs="+", metavar="URL_OR_DOI",
                         help="BioRxiv/MedRxiv URLs or DOIs to add as preprints")
     parser.add_argument("--html", metavar="URL",
@@ -1601,6 +1565,7 @@ def main():
 
     # Collect work items: list of (pmid, ris_record_or_None)
     work = []
+    not_found = []   # what the user asked for and no PMID was found for
 
     # RIS file
     if args.ris:
@@ -1611,27 +1576,32 @@ def main():
         records = parse_ris(ris_path)
         log(f"Parsed {len(records)} records from {ris_path.name}")
         for rec in records:
-            pmid = rec.get("pmid")
+            pmid = resolve_ris(rec)
             if pmid:
                 work.append((pmid, rec))
             else:
-                doi  = rec.get("doi", "")
-                title = rec.get("title", "")[:50]
-                log(f"  No PMID in RIS record: {title or doi or '(no title)'} — skipping")
+                not_found.append(rec.get("doi") or rec.get("title") or "(RIS record without title)")
 
-    # PMIDs from file (one per line)
+    # Identifiers from a file (one per line: PMID, DOI or URL)
     if args.file:
         fpath = Path(args.file)
         if not fpath.exists():
             log(f"PMID file not found: {fpath}")
             sys.exit(1)
-        # Allow "12345678  # note" lines: text after a # is a comment.
-        file_lines = [line.split("#", 1)[0].strip()
-                      for line in fpath.read_text().splitlines()]
-        file_pmids = [p for p in file_lines if p and p.isdigit()]
-        log(f"Read {len(file_pmids)} PMIDs from {fpath.name}")
-        for pmid in file_pmids:
-            work.append((pmid, None))
+        # Allow "12345678  # note" lines. After "# title:" (parse-endnote.py
+        # writes these) the title is checked against PubMed's.
+        entries = [re.split(r"(?:^|\s)#", line, maxsplit=1) for line in fpath.read_text(encoding="utf-8-sig").splitlines()]
+        entries = [(e[0].strip(), e[1].strip() if len(e) > 1 else "") for e in entries if e[0].strip()]
+        log(f"Read {len(entries)} identifiers from {fpath.name}")
+        for raw, note in entries:
+            if raw.isdigit() and note.lower().startswith("title:"):
+                pmid = resolve_ris({"pmid": raw, "title": note[6:].strip()})
+            else:
+                pmid = resolve_to_pmid(raw)
+            if pmid:
+                work.append((pmid, None))
+            else:
+                not_found.append(raw)
 
     # Explicit PMIDs (validate / resolve DOIs to PMIDs first)
     for raw in args.pmids:
@@ -1639,7 +1609,13 @@ def main():
         if pmid:
             work.append((pmid, None))
         else:
-            log(f"  Skipping invalid identifier: {raw}")
+            not_found.append(raw)
+
+    # The exit code tells an importer whether everything it asked for is in the
+    # vault. "skipped" means already there, which counts as success.
+    failed = len(not_found)
+    if not_found:
+        log(f"NOT ADDED, no PubMed record found for {len(not_found)}: {'; '.join(x[:80] for x in not_found)}")
 
     # Publisher HTML one-off (manual full-text tier; never automated)
     if args.html:
@@ -1647,8 +1623,7 @@ def main():
         result = add_html_paper(args.html, args.doi, args.selector,
                                 vault_pmids, vault_dois, dry_run=args.dry_run)
         log(f"Publisher HTML: {result}")
-        if not work and not args.biorxiv:
-            sys.exit(0 if result in ("added", "upgraded", "skipped") else 1)
+        failed += result == "failed"
 
     # BioRxiv/MedRxiv preprints (separate flow; no PMID needed)
     if args.biorxiv:
@@ -1663,15 +1638,13 @@ def main():
             f"Upgraded: {biorxiv_counts['upgraded']} | "
             f"Skipped: {biorxiv_counts['skipped']} | "
             f"Failed: {biorxiv_counts['failed']}")
-        if not work:
-            # Exit contract: non-zero on any failed import so a calling importer
-            # never marks a failed import as done.
-            # "skipped" (already in vault) counts as success.
-            sys.exit(0 if biorxiv_counts["failed"] == 0 else 1)
+        failed += biorxiv_counts["failed"]
 
+    report_left_alone(log)
     if not work:
-        log("No PMIDs to process.")
-        sys.exit(0)
+        if not (args.html or args.biorxiv):
+            log("No PMIDs to process.")
+        sys.exit(1 if failed else 0)
 
     log(f"Processing {len(work)} papers...\n")
 
@@ -1695,18 +1668,17 @@ def main():
                 log(f"Remaining: {remaining} papers not processed")
             break
 
+    report_left_alone(log)
     log(f"\n{'='*60}")
-    log(f"Added: {counts['added']} | Skipped: {counts['skipped']} | "
+    log(f"Added: {counts['added']} | Upgraded: {counts['upgraded']} | Skipped: {counts['skipped']} | "
         f"Failed: {counts['failed']}")
     if LOOKUP_FAILED_PMIDS:
         log(f"Full-text lookup failed (abstract-only for now, nightly stub "
             f"upgrade retries): {' '.join(LOOKUP_FAILED_PMIDS)}")
 
-    # Exit contract: non-zero if any PMID or bioRxiv import failed.
-    # Previously main() fell off the end and always exited 0, so a nightly
-    # importer could record a failed import as done.
-    biorxiv_failed = biorxiv_counts["failed"] if args.biorxiv else 0
-    sys.exit(0 if (counts["failed"] == 0 and biorxiv_failed == 0) else 1)
+    if not_found:
+        log(f"Not found in PubMed: {len(not_found)} (listed above)")
+    sys.exit(1 if failed + counts["failed"] else 0)
 
 
 if __name__ == "__main__":

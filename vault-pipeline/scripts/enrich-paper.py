@@ -12,9 +12,13 @@ PubMed search strategy (in order of reliability):
     3. First author + first page number  (most reliable text search)
     4. First author + year + title keywords (fallback)
 
-Every match is verified by checking that the PubMed title appears in the body
-text — uncertain matches are rejected. False negatives are always preferable
-to false positives in this enrichment step.
+Every match is verified: the record's abstract must be in the text. A title is
+not enough, because a correction or a comment prints the title of the paper it
+is about. Without an abstract in the record, the title must be at the start of
+the text, and text and record must agree on whether this is a correction, a
+comment or the like. A DOI that turns out to belong to another paper is removed
+from a converted note. Uncertain matches are rejected: false negatives are always
+preferable to false positives in this enrichment step.
 
 Usage:
     python enrich-paper.py FILE [FILE ...]   # Enrich specific files
@@ -39,6 +43,10 @@ from http.client import HTTPException
 from urllib.error import HTTPError
 import xml.etree.ElementTree as ET
 
+from note_fields import NOTICE_TYPES, notice_kind
+from pubmed_record import parse_article, status_fields, without_labels
+from text_compare import share_found, text_runs
+
 # ── Configuration ──────────────────────────────────────────────────────────────
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
@@ -48,21 +56,13 @@ NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 RATE_LIMIT_DELAY = 0.4   # stay under 3 req/sec (NCBI limit without API key)
 SIMILARITY_THRESHOLD = 0.60
 
-GENERIC_MESH = {
-    "Animals", "Mice", "Rats", "Humans", "Male", "Female", "Adult",
-    "Middle Aged", "Aged", "Young Adult", "Adolescent", "Child", "Infant",
-    "Mice, Inbred C57BL", "Mice, Knockout", "Mice, Transgenic",
-    "Disease Models, Animal", "Rats, Sprague-Dawley", "Rats, Wistar",
-    "Cells, Cultured", "Random Allocation", "Time Factors", "Body Weight",
-    "Body Mass Index", "Dose-Response Relationship, Drug",
-}
-
 PRESERVE_IF_NONEMPTY = {"key_findings", "related_papers", "lab", "type", "full_text",
                         "tags", "integrated"}
 
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
-    "volume", "issue", "pages", "doi", "type", "lab", "full_text",
+    "volume", "issue", "pages", "doi", "type", "publication_types", "retracted",
+    "notices", "lab", "full_text",
     "enrichment_status", "subtopics", "key_findings", "related_papers",
 ]
 
@@ -244,73 +244,11 @@ def fetch_article(pmid):
     try:
         root = ET.fromstring(data)
         article = root.find(".//PubmedArticle")
-        return _parse_xml(article) if article is not None else None
+        return parse_article(article) if article is not None else None
     except ET.ParseError as e:
         log(f"  XML parse error: {e}")
         _net["failed"] = True
         return None
-
-
-def _parse_xml(article):
-    out = {}
-
-    pmid_el = article.find(".//PMID")
-    out["pmid"] = pmid_el.text if pmid_el is not None else None
-
-    title_el = article.find(".//ArticleTitle")
-    if title_el is not None:
-        out["title"] = "".join(title_el.itertext()).strip().rstrip(".")
-
-    abstract_els = article.findall(".//AbstractText")
-    out["abstract"] = " ".join("".join(el.itertext()) for el in abstract_els).strip()
-
-    authors = []
-    for author in article.findall(".//Author"):
-        last = author.findtext("LastName", "")
-        fore = author.findtext("ForeName", "")
-        if not last:
-            collective = author.findtext("CollectiveName", "")
-            if collective:
-                authors.append(collective)
-            continue
-        if fore and fore[-1].isalpha() and (len(fore) <= 2 or fore[-2] == " "):
-            fore += "."
-        authors.append(f"{fore} {last}".strip() if fore else last)
-    out["authors"] = authors
-
-    journal_el = article.find(".//Journal")
-    if journal_el is not None:
-        out["journal"] = journal_el.findtext("Title", "")
-        ji = journal_el.find(".//JournalIssue")
-        if ji is not None:
-            out["volume"] = ji.findtext("Volume") or ""
-            out["issue"] = ji.findtext("Issue") or ""
-            pd = ji.find("PubDate")
-            if pd is not None:
-                year_str = pd.findtext("Year") or pd.findtext("MedlineDate", "")[:4]
-                out["year"] = int(year_str) if year_str.isdigit() else None
-
-    out["pages"] = article.findtext(".//MedlinePgn") or ""
-
-    id_list = article.find(".//PubmedData/ArticleIdList")
-    if id_list is None:
-        id_list = article.find(".//ArticleIdList")
-    if id_list is not None:
-        for id_el in id_list.findall("ArticleId"):
-            if id_el.get("IdType") == "doi":
-                out["doi"] = id_el.text
-            elif id_el.get("IdType") == "pmc":
-                out["pmcid"] = id_el.text
-
-    major, minor = [], []
-    for heading in article.findall(".//MeshHeading"):
-        desc = heading.find("DescriptorName")
-        if desc is None or desc.text in GENERIC_MESH:
-            continue
-        (major if desc.get("MajorTopicYN") == "Y" else minor).append(desc.text)
-    out["mesh_terms"] = (major + minor)[:10]
-
-    return out
 
 
 # ── Title matching ─────────────────────────────────────────────────────────────
@@ -374,6 +312,34 @@ def _author_surnames(names):
     return out
 
 
+MIN_ABSTRACT_WORDS = 40   # a shorter one proves nothing
+
+
+def title_and_kind(title):
+    """A title for title_similarity(), in which "Correction: X" is not like "X"."""
+    return "" if notice_kind(str(title or "")) else str(title or "")
+
+
+def another_paper(fm, art, body):
+    """Why a note is about, or merely mentions, the paper of a PubMed record
+    rather than being it. None if nothing says so."""
+    about = notice_kind(body) or notice_kind(str(fm.get("title") or ""))
+    record_about = art.get("type") in NOTICE_TYPES or notice_kind(art.get("title"))
+    if about and not record_about:
+        return f"the text says it is a {about}"
+    abstract = art.get("abstract") or ""
+    if len(abstract.split()) >= MIN_ABSTRACT_WORDS and len(body.split()) >= 200:
+        share = share_found(without_labels(abstract), text_runs(body))
+        if share < 0.4:
+            return f"only {share:.0%} of that paper's abstract is in the text"
+    elif art.get("title") and len(body.split()) >= 200:
+        if share_found(art["title"], text_runs(" ".join(body.split()[:200]))) < 0.8:
+            return "that paper has no abstract to compare, and its title is not at the start of the text"
+        if record_about and not about and art.get("type") in ("correction notice", "retraction notice"):
+            return f"it is a {art['type']}, and the text does not say so"
+    return None
+
+
 def confirm_match(fm, art, strategy, body=""):
     """Verify a PubMed candidate is the correct paper.
 
@@ -382,6 +348,10 @@ def confirm_match(fm, art, strategy, body=""):
     """
     pubmed_title = art.get("title", "")
     if not pubmed_title:
+        return False
+    why_not = another_paper(fm, art, body or "")
+    if why_not:
+        log(f"  REJECTED [{strategy}] PMID {art.get('pmid')}: {why_not}")
         return False
 
     # Author cross-check (non-DOI strategies only; a DOI is a unique identifier
@@ -513,6 +483,12 @@ def find_pubmed_record(fm, filepath, body="", force=False):
             art = fetch_article(pmids[0])
             if art and confirm_match(fm, art, "doi", body):
                 return art, "doi"
+            if art and not fm.get("pmid") and another_paper(fm, art, body) \
+                    and not title_similarity(title_and_kind(fm.get("title")), title_and_kind(art.get("title"))) >= SIMILARITY_THRESHOLD:
+                # Taken from the converted text. Left in the note it would make
+                # the paper it belongs to look as if it were in the vault.
+                log(f"  WARNING: DOI {doi} belongs to another paper (PMID {art.get('pmid')}); removed from this note")
+                fm["doi"] = ""
 
     author = first_author_last(fm, filepath)
     year = best_year(fm, filepath)
@@ -591,6 +567,7 @@ def find_pubmed_record(fm, filepath, body="", force=False):
 
 
 def findings_from_abstract(abstract, n=4):
+    abstract = without_labels(abstract)
     if not abstract:
         return []
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', abstract)
@@ -636,6 +613,14 @@ def merge_pubmed(fm, art):
     update("volume",  art.get("volume") or None)
     update("issue",   art.get("issue") or None)
     update("pages",   art.get("pages") or None)
+
+    # "primary" is what a converted PDF starts with; any other type is the user's.
+    status = status_fields(art)
+    if (fm.get("type") or "primary") == "primary" != status["type"]:
+        changes.append(f"type: {fm.get('type')!r} -> {status['type']!r}")
+        fm["type"] = status["type"]
+    for key in ("publication_types", "retracted", "notices"):
+        update(key, status[key])
 
     mesh = art.get("mesh_terms", [])
     existing = fm.get("subtopics", [])
@@ -688,6 +673,7 @@ def enrich_file(filepath, dry_run=False, force=False):
         return "skipped"
 
     _net["failed"] = False
+    old_doi = fm.get("doi")
     art, strategy = find_pubmed_record(fm, filepath, body=body, force=force)
 
     if strategy == "already_enriched":
@@ -709,6 +695,8 @@ def enrich_file(filepath, dry_run=False, force=False):
         #     a hash-changing frontmatter write every night, leading to a
         #     librarian re-flag and embedding-cost churn.
         if fm.get("enrichment_status") == "llm":
+            if fm.get("doi") != old_doi and not dry_run:
+                _write_note(filepath, write_frontmatter(fm, body))
             return "failed"
         if fm.get("status") == "in-press":
             log("  in-press paper without PMID — not stamping failed (will retry on next cycle)")

@@ -16,12 +16,12 @@ class LongHeaders(SandboxCase):
     def test_convert_vault_sees_a_paper_with_a_long_header(self):
         self.executable(self.bin / "pdftotext", f"#!/bin/sh\ncat {self.root}/pdf.txt\n")
         self.executable(self.bin / "docling", "#!/bin/sh\nexit 1\n")
-        (self.root / "pdf.txt").write_text(f"doi 10.1000/a\n{FULL}\n")
+        (self.root / "pdf.txt").write_text(f"A paper with a very long header\ndoi 10.1000/a\nThe old text.\n{FULL}\n")
         (self.root / "sources" / "download.pdf").touch()
         for status, full_text, filled in (("pmcid", "true", False), ("abstract-only", "false", True)):
             with self.subTest(status):
                 (self.nav / "_manifest.json").unlink(missing_ok=True)
-                note = self.note("Paper.md", "The old text.", key_findings=LONG, doi="10.1000/a",
+                note = self.note("Paper.md", "The old text.", key_findings=LONG, title="A paper with a very long header", doi="10.1000/a",
                                  full_text=full_text, enrichment_status=status)
                 self.assertGreater(note.stat().st_size, 4096)
                 r = self.run_script(SCRIPTS / "convert-vault.py")
@@ -33,6 +33,7 @@ class LongHeaders(SandboxCase):
         doi = "10.1101/2024.01.01.123456"
         note = self.note("Paper.md", "The abstract.", key_findings=LONG, doi=doi, status="preprint",
                          full_text="false", enrichment_status="abstract-only")
+        self.unedited(note)
         out, code = self.run_inside("add-paper.py", "--biorxiv", doi, fetch_biorxiv_jats=lambda art: FULL,
                                     fetch_biorxiv_metadata=lambda *a: {"doi": doi})
         self.assertEqual(code, 0, out)

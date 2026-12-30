@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -60,7 +60,7 @@ class SandboxCase(unittest.TestCase):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             out, code = io.StringIO(), 0
-            with mock.patch.multiple(mod, **replace), redirect_stdout(out), redirect_stderr(out):
+            with (mock.patch.multiple(mod, **replace) if replace else nullcontext()), redirect_stdout(out), redirect_stderr(out):
                 try:
                     code = mod.main()
                 except SystemExit as e:
@@ -71,6 +71,14 @@ class SandboxCase(unittest.TestCase):
         lines = [f"{k}: {v}" for k, v in fields.items()]
         path = self.vault / name
         path.write_text("---\n" + "\n".join(lines) + "\n---\n" + body + "\n", encoding="utf-8")
+        return path
+
+    def unedited(self, path):
+        """List a note as written by the pipeline, with nothing of the user's in it."""
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+            import safe_write
+            if hasattr(safe_write, "remember"):   # not in older scripts
+                safe_write.remember(path.read_text(encoding="utf-8"), path.name)
         return path
 
     def executable(self, path, text):

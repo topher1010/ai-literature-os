@@ -59,6 +59,9 @@ from urllib.request import urlopen
 
 import last_checked
 from fulltext_tier import fulltext_tier
+from jats_text import article_root, is_full_text, jats_to_markdown
+from pubmed_record import abstract_text
+from text_compare import keeps_content, report_left_alone
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 
@@ -82,7 +85,8 @@ def _note_net_error(e):
 
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
-    "volume", "issue", "pages", "doi", "type", "lab", "full_text",
+    "volume", "issue", "pages", "doi", "type", "publication_types", "retracted",
+    "notices", "lab", "full_text",
     "enrichment_status", "subtopics", "key_findings", "related_papers",
 ]
 
@@ -175,6 +179,15 @@ def fetch_pmcid_for_pmid(pmid):
     return None
 
 
+def fetch_pubmed_abstract(pmid):
+    """What an abstract-only note was made from, to see whether it was edited."""
+    try:
+        article = ET.fromstring(ncbi_get("efetch.fcgi", {"db": "pubmed", "id": pmid, "retmode": "xml"}) or "").find(".//PubmedArticle")
+    except ET.ParseError:
+        article = None
+    return abstract_text(article) if article is not None else None
+
+
 def esearch_doi_to_pmid(doi):
     """Resolve a DOI to a PMID via NCBI esearch. Returns PMID string or None.
 
@@ -198,63 +211,20 @@ def fetch_pmc_text(pmcid):
     data = ncbi_get("efetch.fcgi", {
         "db": "pmc", "id": pmcid_num, "retmode": "xml",
     })
-    if not data:
+    return _article(data, "PMC")
+
+
+def _article(data, server):
+    """An answer as Markdown, or None. Anything that is not an article (an error
+    page, an empty reply) is a failed lookup, not "there is no full text"."""
+    if data is None:
         return None
     try:
-        root = ET.fromstring(data)
-        return _jats_to_markdown(root)
-    except ET.ParseError:
+        return jats_to_markdown(article_root(data))
+    except ValueError as e:
+        log(f"  {server}: {e}")
+        _net["failed"] = True
         return None
-
-
-def _jats_to_markdown(root):
-    parts = []
-
-    def text_of(el):
-        chunks = []
-        if el.text:
-            chunks.append(el.text.strip())
-        for child in el:
-            chunks.append(text_of(child))
-            if child.tail:
-                chunks.append(child.tail.strip())
-        return " ".join(c for c in chunks if c)
-
-    def process_section(sec, depth=2):
-        title_el = sec.find("title")
-        if title_el is not None:
-            title_text = text_of(title_el)
-            if title_text:
-                parts.append(f"\n{'#' * depth} {title_text}\n")
-        for child in sec:
-            tag = child.tag
-            if tag == "title":
-                continue
-            elif tag == "p":
-                para = text_of(child)
-                if para and len(para) > 10:
-                    parts.append(para + "\n")
-            elif tag == "sec":
-                process_section(child, depth + 1)
-            elif tag == "list":
-                for item in child.findall("list-item"):
-                    item_text = text_of(item)
-                    if item_text:
-                        parts.append(f"- {item_text}")
-                parts.append("")
-
-    for abstract in root.findall(".//abstract"):
-        abs_text = text_of(abstract)
-        if abs_text:
-            parts.append("## Abstract\n")
-            parts.append(abs_text + "\n")
-
-    body = root.find(".//body")
-    if body is not None:
-        for sec in body.findall("sec"):
-            process_section(sec)
-
-    return "\n".join(parts).strip() if parts else None
 
 
 # ── Europe PMC full text ─────────────────────────────────────────────────────
@@ -309,12 +279,7 @@ def fetch_epmc_fulltext(pmcid):
     NCBI efetch db=pmc can't render a body). Returns markdown or None."""
     pmcid_norm = pmcid if str(pmcid).startswith("PMC") else f"PMC{pmcid}"
     data = _http_get(f"{EPMC_BASE}/{pmcid_norm}/fullTextXML", timeout=60)
-    if not data or "<" not in data:
-        return None
-    try:
-        return _jats_to_markdown(ET.fromstring(data))
-    except ET.ParseError:
-        return None
+    return _article(data, "Europe PMC")
 
 
 def fetch_best_jats(pmid, known_pmcid=None):
@@ -335,11 +300,11 @@ def fetch_best_jats(pmid, known_pmcid=None):
     if not pmcid:
         return None, None, None
     pmc_text = fetch_pmc_text(pmcid)
-    if pmc_text and pmc_text.count('\n## ') > 1:
+    if is_full_text(pmc_text):
         return pmc_text, src, pmcid
     # NCBI couldn't render a full body; last-ditch EPMC OA XML.
     epmc_text = fetch_epmc_fulltext(pmcid)
-    if epmc_text and epmc_text.count('\n## ') > 1:
+    if is_full_text(epmc_text):
         return epmc_text, "epmc", pmcid
     return None, None, pmcid
 
@@ -367,13 +332,11 @@ def upgrade_file(filepath, dry_run=False):
         log(f"  Status is {fm.get('enrichment_status')!r} — skipping")
         return "skipped"
 
-    if fm.get("pmcid"):
-        log(f"  Already has PMCID {fm['pmcid']} — skipping")
-        return "skipped"
-
     # Look for full JATS text: NCBI PMC (re-check for a new PMCID), then Europe PMC.
-    log(f"  Checking PMC / Europe PMC for full text (PMID {pmid})...")
-    md, src, pmcid = fetch_best_jats(pmid)
+    # A known PMCID is no reason to skip: the paper is abstract-only because an
+    # earlier fetch failed, or because PMC had only the abstract at the time.
+    log(f"  Checking PMC / Europe PMC for full text (PMID {pmid}, {fm.get('pmcid') or 'no PMCID yet'})...")
+    md, src, pmcid = fetch_best_jats(pmid, known_pmcid=fm.get("pmcid"))
     if not md:
         # No body anywhere yet. If NCBI surfaced a PMCID (abstract-only in PMC),
         # save it for reference but keep status abstract-only.
@@ -389,6 +352,8 @@ def upgrade_file(filepath, dry_run=False):
         return "skipped"
 
     log(f"  {src.upper()} full text: {len(md)} chars")
+    if not keeps_content(body, md, filepath.name, log, more=lambda: fetch_pubmed_abstract(pmid)):
+        return "skipped"
 
     if dry_run:
         log(f"  [DRY RUN] Would upgrade to {src} status")
@@ -441,8 +406,7 @@ def upgrade_to_pmc(filepath, dry_run=False):
         return "failed"
 
     # Belt: must have real body sections (not just abstract)
-    pmc_has_body = pmc_text.count('\n## ') > 1
-    if not pmc_has_body:
+    if not is_full_text(pmc_text):
         log(f"  PMC returned abstract-only (no body sections) — keeping existing text")
         # Save PMCID for reference if we didn't have it
         if not fm.get("pmcid"):
@@ -462,6 +426,9 @@ def upgrade_to_pmc(filepath, dry_run=False):
         if not fm.get("pmcid"):
             fm["pmcid"] = pmcid
             _write_note(filepath, write_frontmatter(fm, body))
+        return "skipped"
+
+    if not keeps_content(body, pmc_text, filepath.name, log):
         return "skipped"
 
     log(f"  PMC full text: {pmc_len} chars (existing: {existing_len} chars) — upgrading")
@@ -528,6 +495,9 @@ def upgrade_html_to_jats(filepath, dry_run=False):
     old_tier = fulltext_tier(fm)
     if new_tier <= old_tier:
         log(f"  {src} (tier {new_tier}) not better than current (tier {old_tier}); keeping")
+        return "skipped"
+
+    if not keeps_content(body, md, filepath.name, log):
         return "skipped"
 
     log(f"  {src.upper()} full text: {len(md)} chars; upgrading from publisher-html")
@@ -662,6 +632,7 @@ def main():
     log(f"\n{'='*60}")
     log(f"Upgraded: {counts['upgraded']} | Skipped: {counts['skipped']} | "
         f"Failed: {counts['failed']}")
+    report_left_alone(log)
 
 
 if __name__ == "__main__":

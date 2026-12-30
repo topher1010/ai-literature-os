@@ -15,9 +15,17 @@ replace_body() is for scripts that swap a note's text for a better version. The
 user may have written notes in the old text, so it first saves the whole file
 to $NAV_DIR/replaced-notes/ (default NAV_DIR: $VAULT_DIR/../nav). Without that
 copy the note is not touched.
+
+Every text that a script writes into a note is remembered as a checksum in
+$NAV_DIR/_pipeline-texts.txt (create_note, replace_body). As long as the text of
+a note is in that list, nobody has edited it, and a later version of the paper
+may replace it. Without the list, notes are compared with their source instead
+(text_compare.py), which leaves more of them alone.
 """
 
+import hashlib
 import os
+import re
 import shutil
 from contextlib import contextmanager
 from pathlib import Path
@@ -54,13 +62,52 @@ def write_text(path, text, errors="strict"):
         f.write(data)
 
 
+def _nav_dir(path="."):
+    vault = Path(os.environ.get("VAULT_DIR") or Path(path).parent).expanduser()
+    return vault, Path(os.environ.get("NAV_DIR") or vault.parent / "nav").expanduser()
+
+
+def _checksum(text):
+    """Of a note's text without its header. Spaces and line breaks do not count."""
+    text = re.sub(r"\A---\n.*?\n---[ \t]*(?:\n|\Z)", "", text, count=1, flags=re.DOTALL)
+    return hashlib.sha256(" ".join(text.split()).encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def remember(text, name=""):
+    """List `text` (a whole note, or its body) as holding nothing of the user's."""
+    try:
+        folder = _nav_dir()[1]
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / "_pipeline-texts.txt", "a", encoding="utf-8") as f:
+            f.write(f"{_checksum(text)}  {name}\n")
+    except OSError as e:
+        print(f"  WARNING: {name} could not be listed as unedited ({e}); later versions will not replace its text")
+
+
+def is_unedited(text):
+    """Whether a note's text is exactly what a script of this pipeline wrote."""
+    if not text.strip():
+        return True
+    try:
+        listed = (_nav_dir()[1] / "_pipeline-texts.txt").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return re.search(rf"(?m)^{_checksum(text)}\b", listed) is not None
+
+
+def create_note(path, text):
+    """write_text() for a new note, whose text is all from a source."""
+    write_text(path, text)
+    remember(text, Path(path).name)
+
+
 def save_copy(path):
     """Copy a note to $NAV_DIR/replaced-notes/ and return the copy's path. Never
     overwrites an earlier copy: a different version gets a -2, -3, ... suffix,
     and an identical one is reused."""
     path = Path(path)
-    vault = Path(os.environ.get("VAULT_DIR") or path.parent).expanduser()
-    folder = Path(os.environ.get("NAV_DIR") or vault.parent / "nav").expanduser() / "replaced-notes"
+    vault, nav = _nav_dir(path)
+    folder = nav / "replaced-notes"
     try:
         if folder.resolve().is_relative_to(vault.resolve()):
             raise OSError(f"{folder} is inside the vault; set NAV_DIR to a folder outside it")
@@ -93,3 +140,4 @@ def replace_body(path, text, log):
     """write_text() for a note whose body changes: save a copy first."""
     log(f"  Previous version saved to {save_copy(path)}")
     write_text(path, text)
+    remember(text, Path(path).name)

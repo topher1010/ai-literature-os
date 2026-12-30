@@ -35,6 +35,7 @@ import datetime
 from pathlib import Path
 
 from claude_cli import find_claude, run_zero_tools
+from note_fields import notice_kind
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
@@ -47,7 +48,8 @@ PRESERVE_IF_NONEMPTY = {"key_findings", "related_papers", "lab", "type", "full_t
 
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
-    "volume", "issue", "pages", "doi", "type", "lab", "full_text",
+    "volume", "issue", "pages", "doi", "type", "publication_types", "retracted",
+    "notices", "lab", "full_text",
     "enrichment_status", "subtopics", "key_findings", "related_papers",
 ]
 
@@ -277,9 +279,13 @@ def enrich_file(filepath, dry_run=False):
         return "failed"
 
     changes = []
+    kind = notice_kind(body) or notice_kind(str(data.get("title") or ""))
     for field in LLM_FIELDS:
         raw_val = data.get(field)
         if not raw_val:
+            continue
+        if field == "doi" and kind:
+            log(f"  DOI not used: this is a {kind}, and the DOI may be that of the paper it is about")
             continue
         new_val = clean_llm_value(field, raw_val)
         if new_val is None:

@@ -33,7 +33,7 @@ Always search the configured QMD collection (default `science`; override via `QM
 1. **Keyword search** (`mcp__qmd__search`): Use the most specific terms from the query. For a protein, search the exact name. For broader concepts, pick 2-3 discriminating terms.
 2. **Semantic search** (`mcp__qmd__vector_search`): Use the full question as the query. This catches papers that use different vocabulary for the same concept.
 
-Set `maxResults: 10` and `minScore: 0.5` for both. Results above 0.5 are usually relevant.
+Set `limit: 10` and `minScore: 0.5` for both. Results above 0.5 are usually relevant. In a small vault (under about 50 papers) use `minScore: 0` for the keyword search and judge the hits by their titles: a word that most papers share scores near 0 there.
 
 ### Step 2: PubMed search (NCBI E-utilities via `pubmed-helper.py`, no MCP)
 
@@ -44,9 +44,19 @@ There is no PubMed MCP server in this setup, and none is needed. PubMed access i
 pubmed-helper.py search "intermittent fasting insulin sensitivity" --retmax 15
 
 # Bibliographic records for the hits you want to summarize
-# (JSON per paper: pmid, title, authors, year, journal, doi, pmcid, abstract)
+# (JSON per paper: pmid, title, authors, year, journal, doi, pmcid, abstract,
+#  publication_types, retracted, notices)
 pubmed-helper.py fetch 12345678 23456789
 ```
+
+**Always check `retracted` and `notices`** in every record you fetch, and for vault hits:
+
+```bash
+grep -lE '^retracted: true' "$VAULT_DIR"/*.md     # retracted papers in the vault
+grep -HE '^notices:' "$VAULT_DIR"/hit-one.md "$VAULT_DIR"/hit-two.md
+```
+
+A retracted paper is listed with **RETRACTED** at the start of its line and its notice, never as support for a finding. Mention an expression of concern or a correction after the summary. A vault note without these fields may predate this check, so confirm important hits with `pubmed-helper.py fetch`.
 
 If a skill names a `mcp__pubmed__*` tool, that tool does not exist here; the call silently does nothing and the result looks vault-only. Use the helper.
 
@@ -116,6 +126,7 @@ Return results in this structure. Be concise — the user will read individual p
 ### New from PubMed (N results, M not in vault)
 - **Author Year** — PMID: 12345678 — One-sentence summary of what this paper shows relevant to the query.
 - **Author Year** — PMID: 12345679 — One-sentence summary.
+- **RETRACTED: Author Year** — PMID: 12345670 — [notice from PubMed]. Not evidence.
 
 ### Quick assessment
 [2-3 sentences: How well-studied is this question? Are there clear gaps? Does the vault have good coverage or is it missing key papers? If the user's hypothesis has direct support or contradiction in the literature, say so.]

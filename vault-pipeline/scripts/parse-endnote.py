@@ -7,8 +7,11 @@ Parses the Endnote XML format and extracts PMIDs from:
   2. PubMed URL in <url> fields (fallback)
 
 Output files (in --output-dir, default /tmp):
-  endnote_pmids.txt    — One PMID per line (ready for add-paper.py --file)
-  endnote_no_pmid.txt  — Papers without PMIDs (for manual lookup)
+  endnote_pmids.txt    — One paper per line, ready for add-paper.py --file: the PMID
+                         and its title, which add-paper.py checks against PubMed
+                         (an accession number from another database can look like a
+                         PMID), or the DOI when there is no PMID
+  endnote_no_pmid.txt  — Papers with neither (for manual lookup)
 
 Usage:
     python parse-endnote.py library.xml
@@ -30,8 +33,9 @@ def get_text(el, path):
     """Get text from an element, handling Endnote's <style> wrappers."""
     if el is None:
         return ""
-    node = el.find(path + "/style") if el.find(path + "/style") is not None else el.find(path)
-    return (node.text or "").strip() if node is not None else ""
+    node = el.find(path)
+    # All of the text: a title with an italic word is several <style> elements.
+    return " ".join("".join(node.itertext()).split()) if node is not None else ""
 
 
 def parse_record(rec):
@@ -47,8 +51,7 @@ def parse_record(rec):
 
     authors = []
     for au in rec.findall(".//contributors/authors/author"):
-        style = au.find("style")
-        name = (style.text if style is not None else au.text) or ""
+        name = "".join(au.itertext())
         if name.strip():
             authors.append(name.strip())
     out["authors"] = authors
@@ -58,9 +61,10 @@ def parse_record(rec):
         out["pmid"] = acc
 
     if "pmid" not in out:
-        for url_el in rec.findall(".//url/style"):
-            if url_el.text and "pubmed" in url_el.text:
-                m = re.search(r"pubmed(?:\.gov)?/(\d+)", url_el.text)
+        for url_el in rec.findall(".//url"):
+            url = "".join(url_el.itertext())
+            if "pubmed" in url:
+                m = re.search(r"pubmed(?:\.gov|\.ncbi\.nlm\.nih\.gov)?/(\d+)", url)
                 if m:
                     out["pmid"] = m.group(1)
                     break
@@ -113,11 +117,14 @@ def main():
     print(f"Parsed {len(parsed)} records from {inpath.name}")
 
     with_pmid = [r for r in parsed if r.get("pmid")]
-    without_pmid = [r for r in parsed if not r.get("pmid")]
+    by_doi = {r["doi"].lower(): r for r in parsed if not r.get("pmid") and r.get("doi")}
+    without_pmid = [r for r in parsed if not r.get("pmid") and not r.get("doi")]
+    titles = {r["pmid"]: r.get("title", "") for r in with_pmid}
     unique_pmids = sorted(set(r["pmid"] for r in with_pmid), key=lambda x: int(x))
 
     print(f"  With PMID: {len(with_pmid)} ({len(unique_pmids)} unique)")
-    print(f"  Without PMID: {len(without_pmid)}")
+    print(f"  DOI only: {len(by_doi)}")
+    print(f"  Neither: {len(without_pmid)}")
 
     vault_pmids = load_vault_pmids(args.vault_dir)
     overlap = set(unique_pmids) & vault_pmids
@@ -136,7 +143,7 @@ def main():
         print(f"    {d}s: {decades[d]}")
 
     if without_pmid:
-        print(f"\n  Papers without PMID:")
+        print(f"\n  Papers without PMID or DOI:")
         for r in without_pmid:
             doi = r.get("doi", "")
             doi_str = f" [DOI:{doi}]" if doi else ""
@@ -150,8 +157,10 @@ def main():
     pmid_file = outdir / "endnote_pmids.txt"
     with open(pmid_file, "w") as f:
         for pmid in new_pmids:
-            f.write(pmid + "\n")
-    print(f"\nWrote {len(new_pmids)} PMIDs to {pmid_file}")
+            f.write(f"{pmid}  # title: {titles[pmid]}\n" if titles[pmid] else f"{pmid}\n")
+        for rec in by_doi.values():
+            f.write(f"{rec['doi']}\n")
+    print(f"\nWrote {len(new_pmids)} PMIDs and {len(by_doi)} DOIs to {pmid_file}")
 
     no_pmid_file = outdir / "endnote_no_pmid.txt"
     with open(no_pmid_file, "w") as f:
