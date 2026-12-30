@@ -1,8 +1,8 @@
 // Vercel Serverless Function: GET /api/library-state
 // Admin-only snapshot of every saved-library row's identifiers and vault
 // state, so the digest and library pages can render "Queued / In vault"
-// badges. Reads `papers` with the service key because `vault_imported` is
-// deliberately not exposed through the anon `public_papers` view.
+// badges. Reads `papers` with the service key. The same vault state is public:
+// the `public_papers` view has it, and the home page shows it to everyone.
 
 'use strict';
 

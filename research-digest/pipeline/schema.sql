@@ -6,13 +6,20 @@
 --
 -- Access model:
 --   - The pipeline writes with SUPABASE_SERVICE_KEY (the `sb_secret_...` key,
---     or the legacy service_role JWT). service_role bypasses RLS.
+--     or the legacy service_role JWT). service_role bypasses RLS, but it still
+--     needs a GRANT for each table.
 --   - The browser reads with the publishable (anon) key: digest_papers,
 --     digest_grants, dismissed_batches, flagged_grants and the public_papers
---     view. Nothing else.
+--     view. Nothing else, and it can write nothing. That key is in the page, so
+--     whatever anon can read is public, whether or not the page shows it.
 --   - Admin actions go through the Vercel API routes, which hold the service
 --     key server-side: the saved library (papers), save_events and
 --     topic_suggestions are closed to anon entirely.
+--   - Every permission is written out at the end of this file. Supabase projects
+--     differ in what they give these roles by default (older ones: everything on
+--     every new table and view; newer ones: nothing), so nothing here may rely
+--     on it. A new table, view, sequence or function needs its own REVOKE ALL
+--     and GRANT lines; scripts/schema-permissions.test.js checks this.
 --
 -- Upgrading an older install (from the May 2026 version of this file):
 --   1. papers gained synced_to_vault, vault_imported, relevance_score,
@@ -263,23 +270,40 @@ CREATE POLICY "anon read dismissed_batches" ON public.dismissed_batches FOR SELE
 CREATE POLICY "anon read flagged_grants"    ON public.flagged_grants    FOR SELECT TO anon, authenticated USING (true);
 
 -- service_role bypasses RLS anyway; explicit policies make the intent auditable.
+-- What it may do at all is set by the grants below.
 CREATE POLICY "service_role all digest_papers"     ON public.digest_papers     FOR ALL TO service_role USING (true) WITH CHECK (true);
 CREATE POLICY "service_role all digest_grants"     ON public.digest_grants     FOR ALL TO service_role USING (true) WITH CHECK (true);
 CREATE POLICY "service_role all papers"            ON public.papers            FOR ALL TO service_role USING (true) WITH CHECK (true);
 CREATE POLICY "service_role all dismissed_batches" ON public.dismissed_batches FOR ALL TO service_role USING (true) WITH CHECK (true);
 CREATE POLICY "service_role all flagged_grants"    ON public.flagged_grants    FOR ALL TO service_role USING (true) WITH CHECK (true);
 
--- Defense in depth: public roles never write, and never read the private tables.
-REVOKE INSERT, UPDATE, DELETE ON public.digest_papers, public.digest_grants,
-  public.dismissed_batches, public.flagged_grants FROM anon, authenticated;
-REVOKE ALL ON public.papers            FROM anon, authenticated;
-REVOKE ALL ON public.save_events       FROM anon, authenticated;
-REVOKE ALL ON public.topic_suggestions FROM anon, authenticated;
+-- Start from nothing, whatever the project's defaults gave ...
+REVOKE ALL ON TABLE public.digest_papers, public.digest_grants, public.papers,
+  public.dismissed_batches, public.flagged_grants, public.save_events,
+  public.topic_suggestions
+  FROM PUBLIC, anon, authenticated, service_role;
+-- The view runs with its owner's rights, so RLS on papers does not protect it:
+-- a role that may write to the view writes to the saved library.
+REVOKE ALL ON TABLE public.public_papers FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON SEQUENCE public.digest_papers_id_seq, public.digest_grants_id_seq,
+  public.papers_id_seq, public.save_events_id_seq
+  FROM PUBLIC, anon, authenticated, service_role;
 
-GRANT SELECT ON public.public_papers TO anon, authenticated;
-GRANT SELECT, INSERT ON public.save_events TO service_role;
-GRANT USAGE, SELECT ON SEQUENCE public.save_events_id_seq TO service_role;
-GRANT SELECT, INSERT, UPDATE ON public.topic_suggestions TO service_role;
+-- ... then give each role what it uses. Visitors only read:
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.digest_papers, public.digest_grants, public.public_papers,
+  public.dismissed_batches, public.flagged_grants TO anon, authenticated;
+
+-- The pipeline and the API routes (an upsert needs SELECT, INSERT and UPDATE):
+GRANT SELECT, INSERT, UPDATE ON TABLE public.digest_papers     TO service_role;  -- weekly run, backfill
+GRANT SELECT, INSERT, UPDATE ON TABLE public.digest_grants     TO service_role;  -- weekly run, backfill
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.papers    TO service_role;  -- save, remove, vault import
+GRANT SELECT, INSERT, UPDATE ON TABLE public.dismissed_batches TO service_role;  -- dismiss-batch
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.flagged_grants TO service_role;  -- flag-grant
+GRANT SELECT, INSERT ON TABLE public.save_events               TO service_role;  -- save, digest-stats
+GRANT SELECT, INSERT, UPDATE ON TABLE public.topic_suggestions TO service_role;  -- interest drift, decisions
+GRANT USAGE ON SEQUENCE public.digest_papers_id_seq, public.digest_grants_id_seq,
+  public.papers_id_seq, public.save_events_id_seq TO service_role;               -- ids of new rows
 
 -- ── Verify ─────────────────────────────────────────────────────────────────
 -- With the publishable key (replace PROJECT_URL and ANON_KEY):
@@ -290,6 +314,8 @@ GRANT SELECT, INSERT, UPDATE ON public.topic_suggestions TO service_role;
 --   curl -s -o /dev/null -w '%{http_code}\n' -X POST "PROJECT_URL/rest/v1/dismissed_batches" \
 --     -H "apikey: ANON_KEY" -H "Authorization: Bearer ANON_KEY" \
 --     -H "Content-Type: application/json" -d '{"batch":"probe"}'         # expect 401 or 403
+--   curl -s -o /dev/null -w '%{http_code}\n' -X DELETE "PROJECT_URL/rest/v1/public_papers?paper_id=eq.probe" \
+--     -H "apikey: ANON_KEY" -H "Authorization: Bearer ANON_KEY"        # expect 401 or 403
 
 -- ── Upgrade helpers (older installs only; harmless on a fresh one) ─────────
 -- ALTER TABLE public.digest_papers ADD COLUMN IF NOT EXISTS full_summary JSONB;
