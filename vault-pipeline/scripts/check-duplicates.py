@@ -37,9 +37,14 @@ years are more than one apart or the author lists share no surname. Titles are
 compared in full: two papers in a series can share a long opening.
 
 Canonical-pick scoring (see pick_canonical) is metadata-driven:
-PMID > full-text tier (fulltext_tier.py) > integrated > word_count > filename
-length. The full-text tier sits above word count so the ladder is monotonic:
-a verbose PDF copy can never evict a cleaner publisher-html or JATS copy.
+has full text > PMID > full-text tier (fulltext_tier.py) > integrated >
+word_count > filename length. Full text comes first so an abstract can never
+replace it; when the full-text copy has no PMID, the PMID and the citation
+fields it lacks are copied into it from the other copy. If the best-labelled
+copy is only abstract-sized and another copy is much longer, the labels are
+wrong somewhere and the group is reported as UNCERTAIN. The full-text tier sits
+above word count so the ladder is monotonic: a verbose PDF copy can never evict
+a cleaner publisher-html or JATS copy.
 Filename length / file size are deliberately the *last* signal, so an
 Endnote re-download with a longer junk filename can't outrank a properly
 enriched canonical file.
@@ -64,6 +69,10 @@ VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not s
 NAV_DIR = Path(os.environ.get("NAV_DIR") or VAULT_DIR.parent / "nav").expanduser()
 REMOVED_DIR = NAV_DIR / "removed-duplicates"
 FRONTMATTER_RE = re.compile(r'^---\s*\n(.*?)\n---', re.DOTALL)
+# No abstract is this long (add-paper.py uses the same floor for full text).
+FULL_TEXT_WORDS = 1000
+CITATION_FIELDS = ("pmid", "pmcid", "doi", "title", "authors", "year", "journal",
+                   "volume", "issue", "pages")
 
 
 def parse_frontmatter(path: Path) -> dict:
@@ -260,7 +269,10 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
     """Given a list of duplicate vault files, pick the best one to keep.
 
     Scoring tuple (sorted desc):
-      (pmid_present, fulltext_tier, integrated, word_count, filename_len)
+      (has_full_text, pmid_present, fulltext_tier, integrated, word_count, filename_len)
+
+    has_full_text sits above the PMID: a missing PMID can be copied over (see
+    carry_citation), a missing body cannot.
 
     fulltext_tier: JATS/XML(3) > publisher-html(2) > PDF/text(1) > none(0).
     It sits *above* word count so a verbose PDF/Docling copy can never evict
@@ -278,9 +290,11 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
                 pmid_ok = False
         integrated = bool(fm.get("integrated"))
         word_count = int(fm.get("body_word_count") or 0)
+        tier = fulltext_tier(fm)
         return (
+            int(tier > 0 and fm.get("enrichment_status") != "abstract-only"),
             int(pmid_ok),
-            fulltext_tier(fm),
+            tier,
             int(integrated),
             word_count,
             len(p.stem),
@@ -291,7 +305,7 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
     keep_p, keep_score = scored[0]
     losers = [p for p, _ in scored[1:]]
 
-    labels = ("pmid", "fulltext_tier", "integrated", "word_count", "filename_len")
+    labels = ("full_text", "pmid", "fulltext_tier", "integrated", "word_count", "filename_len")
     runner_score = scored[1][1] if len(scored) > 1 else (0,) * len(labels)
     tie_break = "all-equal"
     for label, k, r in zip(labels, keep_score, runner_score):
@@ -299,6 +313,55 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
             tie_break = f"{label}={k}>{r}"
             break
     return keep_p, losers, tie_break
+
+
+def keep_conflict(keep: Path, losers: list[Path], key_type: str) -> str | None:
+    """Why keeping `keep` could lose something, or None."""
+    fm = parse_frontmatter(keep)
+    words = fm.get("body_word_count") or 0
+    for p in losers:
+        other = parse_frontmatter(p)
+        other_words = other.get("body_word_count") or 0
+        if words < FULL_TEXT_WORDS <= other_words and other_words >= 3 * words:
+            return (f"{keep.name} ranks higher but has only {words} words, "
+                    f"{p.name} has {other_words}; check which one holds the full text")
+        if key_type == "title" and other.get("pmid") and not fm.get("pmid") \
+                and not (surnames(fm.get("authors")) & surnames(other.get("authors"))):
+            return (f"only the title matches, and no shared author confirms that PMID {other['pmid']} "
+                    f"belongs to {keep.name}")
+    return None
+
+
+def frontmatter_block(fm_text: str, key: str) -> str | None:
+    """The raw line(s) of one field, or None when it is absent or empty."""
+    m = re.search(rf"^{key}:[ \t]*(.*(?:\n(?:[ \t]+|- ).*)*)", fm_text, re.MULTILINE)
+    return m.group(0) if m and m.group(1).strip() not in ("", '""', "''", "[]", "null", "~") else None
+
+
+def carry_citation(keep: Path, source: Path) -> list[str]:
+    """Fill the citation fields that `keep` lacks from `source`, whose PMID it
+    is about to take over. Fields that `keep` already has are not touched."""
+    text = keep.read_text(encoding="utf-8")
+    m = FRONTMATTER_RE.match(text)
+    src = FRONTMATTER_RE.match(source.read_text(encoding="utf-8"))
+    fm, carried = m.group(1), []
+
+    def put(key: str, block: str) -> None:
+        nonlocal fm
+        fm = re.sub(rf"^{key}:.*(?:\n(?:[ \t]+|- ).*)*\n?", "", fm, flags=re.MULTILINE).rstrip("\n")
+        fm += "\n" + block
+
+    for key in CITATION_FIELDS:
+        block = frontmatter_block(src.group(1), key)
+        if block and not frontmatter_block(fm, key):
+            put(key, block)
+            carried.append(key)
+    # "failed" means PubMed had no match, which is no longer true.
+    status = frontmatter_block(fm, "enrichment_status")
+    if status is None or status.split(":", 1)[1].strip() == "failed":
+        put("enrichment_status", "enrichment_status: pubmed")
+    keep.write_text("---\n" + fm + "\n---" + text[m.end():], encoding="utf-8")
+    return carried
 
 
 def move_out(victim: Path) -> Path:
@@ -335,12 +398,20 @@ def auto_resolve_duplicates(registry: dict, dry_run: bool = False) -> int:
         if len(paths) < 2:
             continue
         reason = identity_conflict(paths, key_type)
+        if not reason:
+            keep, losers, tie_break = pick_canonical(paths)
+            reason = keep_conflict(keep, losers, key_type)
         if reason:
             uncertain += 1
             print(f"  UNCERTAIN DUPLICATE, left in place: {', '.join(p.name for p in paths)}  "
                   f"(matched by {key_type}={key_val}; {reason})")
             continue
-        keep, losers, tie_break = pick_canonical(paths)
+        if not parse_frontmatter(keep).get("pmid"):
+            source = next((p for p in losers if parse_frontmatter(p).get("pmid")), None)
+            if source and dry_run:
+                print(f"  WOULD COPY the PMID and missing citation fields: {source.name} -> {keep.name}")
+            elif source:
+                print(f"  COPIED {', '.join(carry_citation(keep, source))}: {source.name} -> {keep.name}")
         for victim in losers:
             why = f"keeping {keep.name}, matched by {key_type}={key_val}, tie-break: {tie_break}"
             if dry_run:

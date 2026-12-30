@@ -9,7 +9,7 @@
 
 ### Changed behaviour
 
-- `check-duplicates.py --auto-resolve` moves duplicates to `$NAV_DIR/removed-duplicates/` instead of deleting them. It compares full titles, and it only reports (`UNCERTAIN DUPLICATE`) files that may be different papers, for example a preprint and its published version with different DOIs. `--dry-run` previews it.
+- `check-duplicates.py --auto-resolve` moves duplicates to `$NAV_DIR/removed-duplicates/` instead of deleting them. It compares full titles, and it only reports (`UNCERTAIN DUPLICATE`) files that may be different papers, for example a preprint and its published version with different DOIs. `--dry-run` previews it. A copy with full text now beats an abstract-only copy that has a PMID, and takes over its PMID and missing citation fields; before, the full text was deleted.
 - `sync-vault.sh --dry-run` and `enrich-paper.py --dry-run` no longer change or delete paper files. `enrich-paper.py` leaves a note unchanged when PubMed could not be reached, instead of marking it `failed`.
 - `sync-vault.sh` writes one `ERROR` line per failed step, and `paperqa-index.py` exits 1 when any paper could not be indexed. The health collector lists every `ERROR` line of the latest run.
 - `paperqa-index.py` removes deleted papers and outdated versions. `indexed-files.json` now stores the body hash and the document key per paper; old files are read as before.
