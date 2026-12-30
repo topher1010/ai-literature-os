@@ -1,6 +1,6 @@
 # Setup
 
-End-to-end installation guide. Setup time depends on your prior experience with Bun, Python venvs, and OpenRouter; the initial embedding pass is proportional to vault size and costs a few cents per hundred papers via OpenRouter Gemini embeddings.
+End-to-end installation guide. Setup time depends on your prior experience with Bun, Python venvs, and OpenRouter; the initial embedding pass is proportional to vault size (see [What it costs](#what-it-costs)).
 
 > **Prereq check.** This guide assumes Linux or macOS, a working terminal, basic command-line comfort, and that you can install system packages on your machine. If any of those isn't true, this is not the right repo for you.
 
@@ -17,6 +17,31 @@ End-to-end installation guide. Setup time depends on your prior experience with 
 | [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) | Tags and key findings, cluster labels, digest scoring, skills, librarian | follow Anthropic's install guide; use a recent version (the scheduled steps rely on `--tools`, `--strict-mcp-config` and `--permission-prompts`) |
 | [OpenRouter](https://openrouter.ai) account | Embeddings (3072-dim Gemini) and PaperQA2 synthesis; about $10 of credit gets you started | sign up and create an API key |
 | Claude Code subscription login or an Anthropic API key | Every `claude -p` step | log in once with `claude`, or set `ANTHROPIC_API_KEY` |
+
+### Disk and memory
+
+QMD downloads local models the first time it needs them, also when embeddings go through OpenRouter:
+
+| When | Model | Size |
+|---|---|---|
+| First `embed` | embeddinggemma-300M (QMD uses it to split text into chunks) | 334 MB |
+| First `vsearch` or `vector_search` | query expansion, 1.7B | 1,282 MB |
+| First `query` or `deep_search` | reranker, 0.6B | 639 MB |
+
+So the first vector search starts with a 1.3 GB download. Keyword search needs none of them. The model runs in memory: on the author's vault of about 1,500 papers, vector search peaks around 6.4 GB. `QMD_MEM_MAX` in the env file sets a ceiling.
+
+### What it costs
+
+Estimates from OpenRouter's list prices on 2026-12-30 and the size of 134 real open-access papers after conversion (51,000 characters on average, about 13,000 tokens). Not measured on a bill.
+
+| Step | Estimate |
+|---|---|
+| Embedding, both indexes (QMD and PaperQA2) | about $0.60 per 100 full-text papers, once. A changed note is embedded again, so tagging adds about half of that. Abstract-only papers cost almost nothing |
+| Tagging with Claude (`integrate-paper.sh`) | about $3 to $5 per 100 full-text papers at API prices, or usage on a Claude subscription |
+| `/deep-synthesis` | several model calls per question; `pqa-query.sh` prints its own estimate after each answer |
+| Research digest | not estimated. Watch the first weeks before you leave it on a schedule |
+
+Tagging handles 20 papers a night by default, so 1,000 papers take 50 nights. Run `integrate-paper.sh --batch 200` by hand to go faster. Set a spending limit on the OpenRouter key.
 
 Optional, for the research digest:
 
@@ -144,7 +169,10 @@ ls "$NAV_DIR"        # should show _index.md, _topic-*.md, _related-papers.json
 ./pqa-query.sh "How does AlphaFold 3 differ from the original AlphaFold?"
 ```
 
-If all of these produced output, the install works. Three papers are too few for meaningful clusters; that is expected.
+If all of these produced output, the install works. Two things look wrong with three papers and are not:
+
+- **Search scores near 0.** Keyword scores measure how rare a word is, and here every paper contains "protein" and "structure". Look at whether the papers are listed, not at the scores. `/science-search` normally ignores results under 0.5; it lowers that for a small vault.
+- **Clusters make no sense.** Three papers are too few.
 
 ## Step 6: Real vault
 
@@ -212,6 +240,15 @@ for d in claude-code-skills/*/; do cp -r "$d" ~/.claude/skills/; done
 cp claude-code-agents/vault-librarian.md ~/.claude/agents/    # interactive mode
 chmod +x claude-code-agents/*.sh
 ```
+
+**Register the QMD server.** Four of the skills search your vault through a server that Claude Code has to know about. Without it they do not fail loudly; they fall back to plain text search or skip the vault:
+
+```bash
+claude mcp add --scope user qmd -- $REPO/vault-pipeline/scripts/qmd-openrouter.sh mcp
+claude mcp list      # qmd should be listed as connected
+```
+
+Use the wrapper with its full path, not `qmd mcp`: a bare `qmd` embeds your question with its small local model, which does not match your index. The name must be `qmd`, because the skills call `mcp__qmd__search`, `mcp__qmd__vector_search` and `mcp__qmd__get`. Restart Claude Code afterwards.
 
 For the unattended librarian, add the wrapper to your crontab. It writes its own log, so no redirect is needed:
 
@@ -307,6 +344,8 @@ Then load `scientific-identity.md` into your agent however your tool supports (C
 ## Step 10: Optional: Research digest
 
 The research digest is the discovery route into the vault. It polls PubMed, bioRxiv and NIH RePORTER weekly, scores every candidate with Claude against your research topics, stores the results in Supabase, and serves a Vercel site where you review the week and save papers. The vault pipeline above works without it.
+
+> **Not tried on a new database.** `schema.sql` was put together from the changes made to the author's database over time. It has not been run on an empty one. Read the output when you apply it, and expect to fix something.
 
 Each part has its own README:
 

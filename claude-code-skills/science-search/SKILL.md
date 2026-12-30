@@ -33,7 +33,7 @@ Always search the configured QMD collection (default `science`; override via `QM
 1. **Keyword search** (`mcp__qmd__search`): Use the most specific terms from the query. For a protein, search the exact name. For broader concepts, pick 2-3 discriminating terms.
 2. **Semantic search** (`mcp__qmd__vector_search`): Use the full question as the query. This catches papers that use different vocabulary for the same concept.
 
-Set `maxResults: 10` and `minScore: 0.5` for both. Results above 0.5 are usually relevant.
+Set `limit: 10` and `minScore: 0.5` for both. Results above 0.5 are usually relevant. In a small vault (under about 50 papers) use `minScore: 0` for the keyword search and judge the hits by their titles: a word that most papers share scores near 0 there.
 
 ### Step 2: PubMed search (NCBI E-utilities via `pubmed-helper.py`, no MCP)
 
