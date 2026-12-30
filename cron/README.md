@@ -35,7 +35,7 @@ If your timezone or run-frequency preferences differ, edit accordingly, but keep
 
 Read [`docs/unattended-claude.md`](../docs/unattended-claude.md) before adding a scheduled `claude -p` job of your own.
 
-The vault-pipeline scripts that call `claude -p` (`enrich-llm.py`, `integrate-paper.sh`, `cluster-vault-graph.py`) and the librarian wrapper resolve the binary themselves: `$CLAUDE_BIN`, then `PATH`, then the newest nvm Node install, then `~/.local/bin`. They disable the CLI's self-updater for their own calls and retry once if the binary vanishes mid-run. The pipeline steps run with zero tools; a missing binary produces a `FATAL:` or `ERROR` log line, and the rest of the nightly chain still runs.
+The vault-pipeline scripts that call `claude -p` (`enrich-llm.py`, `integrate-paper.sh`, `cluster-vault-graph.py`) and the librarian wrapper resolve the binary themselves: `$CLAUDE_BIN`, then `PATH`, then the newest nvm Node install, then `~/.local/bin`. They disable the CLI's self-updater for their own calls and retry once if the binary vanishes mid-run. The pipeline steps run with zero tools; a missing binary produces a `FATAL:` or `ERROR` log line, and the rest of the nightly chain still runs. `sync-vault.sh` exits 1 when any step failed. With the output redirected to a file, cron does not tell you about that by itself; append `|| your-alert-command` to the crontab line if you want to know the same night.
 
 The librarian wrapper also raises `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`claude -p` otherwise stops background tasks after 10 minutes, about how long a librarian run takes), writes its own log, and writes a status file under `~/.local/state/ai-literature-os/cron-health/` that a separate monitor can watch.
 

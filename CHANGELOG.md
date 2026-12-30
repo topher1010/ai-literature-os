@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Do once if you already run this pipeline
+
+- **Rebuild the PaperQA2 index once:** `paperqa-index.py --rebuild`. Earlier versions left the text of deleted and edited papers in the index, and answers could cite it. The script now removes such text, but in an old index it cannot always tell which text is stale; until you rebuild, it may log an `ERROR` and exit 1. A rebuild embeds every paper again, which is billed to your OpenRouter key. The neighbor file corrects itself on the next `relate-papers.sh` run.
+- **Watch the exit code of `sync-vault.sh`.** It now exits 1 when any step failed; it used to exit 0 always.
+
+### Changed behaviour
+
+- `check-duplicates.py --auto-resolve` moves duplicates to `$NAV_DIR/removed-duplicates/` instead of deleting them, and only when no detail conflicts and the file's text is in the copy that stays (at least 80%, with at most 50 three-word runs missing). Everything else is reported as `UNCERTAIN DUPLICATE`, for example a preprint and its published version, a supplement, or a PDF next to a PMC copy. Full text now always beats an abstract, even without a PMID (it takes the PMID over). Placeholder IDs such as `0` or `N/A` are ignored. A run that would move an unusually large share of the vault stops; `--allow-many` overrides, `--dry-run` previews.
+- Nightly scripts replace a note through a temporary file, so a full disk or a killed process cannot cut a paper short. A read-only note is left alone.
+- Before a script replaces the body of a paper file, it saves the old file to `$NAV_DIR/replaced-notes/` and logs the path. Earlier versions replaced it without a copy, including any notes you had written there. Keep your own notes in a separate file outside `VAULT_DIR`.
+- `integrate-paper.sh` keeps the tags you added yourself and handles tags in any form. Earlier versions replaced them, and left invalid YAML when they were a block list, as Obsidian writes them; look for `tags: [...]` followed by stray `- item` lines. It now needs PyYAML (in `requirements.txt`) and leaves a note with invalid frontmatter alone.
+- `add-paper.py` never overwrites an existing note when several papers get the same generated file name; it adds `-2`, `-3` and so on.
+- `convert-vault.py` and `add-paper.py` read a paper's whole header when they check whether it is abstract-only. They read about the first 4,000 characters before, so a paper with a long header was missed, and its PDF became a second file.
+- Entries you add to `related_papers` keep their quotes when a header is rewritten, so links and entries starting with `@`, `[` or `#` stay valid.
+- `sync-vault.sh --dry-run` and `enrich-paper.py --dry-run` no longer change or delete paper files. `enrich-paper.py` leaves a note unchanged when PubMed gave no usable answer, instead of marking it `failed`, and skips a file it cannot read instead of stopping.
+- `sync-vault.sh` writes one `ERROR` line per failed step, and `paperqa-index.py` exits 1 when any paper could not be indexed. The health collector lists every `ERROR` line of the latest run.
+- `paperqa-index.py` removes deleted papers and outdated versions. A `--rebuild` in which some papers fail keeps the previous index as `docs.pkl.bak` and `indexed-files.json.bak`. `indexed-files.json` now stores the body hash and the document key per paper; old files are read as before.
+- `relate-papers.sh` recomputes every entry on each run. `--force` now means "overwrite even if the result is much smaller than the existing file".
+- The setup demo uses three checked open-access papers and builds the PaperQA2 index.
+
 ## v0.4.0 — 2026-12-05
 
 Seven months of fixes from the running system, ported back. The README is reorganized around three parts: the Science Vault, the intake pipeline (with the research digest as one of three ways in), and grounded thinking. Scheduled LLM steps now hold no tools, full text only moves up a fixed ladder, research digest topics are data with a monthly drift check, and the librarian runs unattended without a shell.

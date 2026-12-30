@@ -39,6 +39,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # (resolve-claude.sh / claude_cli.py), so cron's minimal PATH is fine.
 # Logs: $LOG_DIR/sync-vault.log (default LOG_DIR:
 # ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs)
+# Exits 1 if any step failed (later steps still run); each failure is an
+# "ERROR: step '...' failed" line in that log.
 # 0 0 * * * $REPO/vault-pipeline/scripts/sync-vault.sh >> $HOME/.cache/sync-vault-cron.log 2>&1
 
 # ─────────────────────────────────────────────────────────────────────────────

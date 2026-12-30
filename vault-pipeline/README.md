@@ -30,6 +30,7 @@ vault-pipeline/
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)
 │   ├── last_checked.py         # Last-checked sidecar for the nightly upgraders (never raises)
 │   ├── frontmatter_yaml.py     # The one frontmatter field writer (quoting rules)
+│   ├── safe_write.py           # Replace a note or index file without leaving half of it behind
 │   ├── claude_cli.py           # Resolve `claude`, run it with zero tools (Python)
 │   ├── resolve-claude.sh       # Same, for shell scripts
 │   └── empty-mcp.json          # Empty MCP config used by the zero-tool flags
@@ -37,6 +38,7 @@ vault-pipeline/
 │   ├── README.md               # Which commit + how to apply
 │   ├── llm.ts.patched          # OpenRouter transport + loud-fail
 │   └── store.ts.patched        # vec0 UNIQUE fix, refuse-DROP guard, document upsert
+├── tests/                      # Offline regression tests: python3 -m unittest discover -s vault-pipeline/tests
 └── requirements.txt            # paperqa, docling, litellm, igraph, scikit-learn, bs4, ...
 ```
 
@@ -51,11 +53,11 @@ Configuration comes from `~/.config/ai-literature-os.env` (override with `ENV_FI
 5. `qmd-openrouter.sh update`, and `embed` only if `update` succeeded; then QMD storage health checks (vec0 row parity, per-document chunk gaps).
 6. Neighbor sidecar, topic clusters (`--percentile 50`), `_index.md`, PaperQA2 index.
 
-Every step logs and continues on failure; one bad paper or one missing binary never stops the later steps.
+One bad paper or one missing binary never stops the later steps. A step that fails writes an `ERROR: step '...' failed` line to `sync-vault.log`, and `sync-vault.sh` exits 1 at the end; it exits 0 only when every step succeeded.
 
 ## Full-text ladder
 
-`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**:
+`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**, and the old file is saved to `$NAV_DIR/replaced-notes/` before its body is replaced:
 
 | Tier | `enrichment_status` | Source |
 |---|---|---|
@@ -66,7 +68,7 @@ Every step logs and continues on failure; one bad paper or one missing binary ne
 
 - **Europe PMC** is used for PMCID *discovery*: its link table sometimes knows a PMCID that PubMed's own record has not linked yet. The text is then fetched from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup. Do not query Europe PMC's `MED/<PMID>/fullTextXML`; that endpoint is keyed by PMCID and returns 404 for every PMID.
 - `upgrade-stubs.py` phase 1 upgrades `abstract-only` stubs, phase 2 replaces PDF text with longer PMC JATS, phase 3 re-checks `publisher-html` papers and replaces them with JATS whenever a real body appears (no length test: clean JATS can be shorter than verbose HTML).
-- `check-duplicates.py` ranks copies by full-text tier above word count, so a long PDF copy can never evict a cleaner publisher-html or JATS copy.
+- `check-duplicates.py` keeps a copy from the highest tier present and moves another file to `$NAV_DIR/removed-duplicates/` only when nothing conflicts and its text is in the kept copy (at least 80%, with at most 50 three-word runs missing). So an abstract never replaces full text, and a supplement or reading notes that carry the article's DOI or PMID stay where they are. The rest is reported as `UNCERTAIN DUPLICATE`. It never deletes.
 
 ## Intake details (`add-paper.py`)
 
@@ -85,7 +87,7 @@ Derived data never goes into paper frontmatter: any frontmatter write changes th
 
 | File | Written by | Contents |
 |---|---|---|
-| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper. Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it (a broken vector store looks exactly like that). |
+| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper, recomputed in full on every run. Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it (a broken vector store looks exactly like that). |
 | `_topic-*.md`, `_topic-cache.json` | `cluster-vault-graph.py` | Topic clusters (`Papers: N (core: X, related: Y)`; size a cluster by core) and the label cache. |
 | `_index.md` | `generate-index.py` | One-row-per-paper index. |
 | `_manifest.json` | `convert-vault.py` | Converted sources; `skip: true` blocks a source permanently. |

@@ -8,7 +8,7 @@ This is the personal part of the repo. As I worked through bugs, I realized that
 
 In December I found that the nightly search-index update had been failing since about mid-November, leaving 23 papers and 78 notes out of search. The error was logged every night, and I found it only when an intake step failed in front of me.
 
-What changed: the nightly sync now writes a plain `ERROR` line when the index update fails, and says that new papers are not searchable until it is fixed. The health checker reads the latest sync run for errors, so a failure like this one now appears in its next report, within a few days. There is still no immediate alert: the sync itself only writes to its log, and only the health checker writes a status file that something else can watch.
+What changed: the nightly sync now writes a plain `ERROR` line when the index update fails, and says that new papers are not searchable until it is fixed. Any other failed step, including the PaperQA2 index, gets the same kind of line, and the sync exits with an error at the end instead of always reporting success. The health checker lists every `ERROR` line from the latest sync run, so a failure like this one now appears in its next report, within a few days. There is still no immediate alert unless you add one that watches the sync's exit code: only the health checker writes a status file that something else can watch.
 
 ### An agent told to call a tool that does not exist carries on without it
 

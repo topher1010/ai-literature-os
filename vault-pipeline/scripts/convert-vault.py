@@ -32,6 +32,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+# The /add-papers skill loads this file by path, so its folder may not be on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from safe_write import NoteNotWritten, replace_body as _replace_body, save_copy as _save_copy  # noqa: E402
+from safe_write import write_text as _write_note  # noqa: E402
+
 # --- CONFIGURATION ---
 
 
@@ -248,9 +253,10 @@ def build_vault_doi_index():
         if md.name.startswith("_"):
             continue
         try:
-            with open(md, "r", encoding="utf-8", errors="replace") as f:
-                head = f.read(4096)
-            fm_match = re.match(r'^---\n(.*?)\n---', head, re.DOTALL)
+            # The whole file: a long author list or key findings can push the
+            # end of the frontmatter past any fixed limit.
+            text = md.read_text(encoding="utf-8", errors="replace")
+            fm_match = re.match(r'^---\n(.*?)\n---', text, re.DOTALL)
             if not fm_match:
                 continue
             fm = fm_match.group(1)
@@ -319,7 +325,7 @@ def upgrade_stub_with_pdf(stub_path, pdf_path):
                 fm_block, count=1, flags=re.MULTILINE,
             )
 
-        stub_path.write_text(fm_block + "\n" + new_body, encoding="utf-8")
+        _replace_body(stub_path, fm_block + "\n" + new_body, log)
         return True, method, quality
     finally:
         if tmp_md.exists():
@@ -351,7 +357,8 @@ def main():
         log(f"ERROR: Source directory not found: {SOURCE_DIR}")
         sys.exit(1)
 
-    VAULT_DIR.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        VAULT_DIR.mkdir(parents=True, exist_ok=True)
 
     manifest = load_manifest()
     vault_dois = build_vault_doi_index()
@@ -429,7 +436,11 @@ def main():
                     converted += 1
                     continue
 
-                ok, method, quality = upgrade_stub_with_pdf(stub_path, source_path)
+                try:
+                    ok, method, quality = upgrade_stub_with_pdf(stub_path, source_path)
+                except NoteNotWritten as e:
+                    log(f"  ERROR: {e}")
+                    ok = False
                 if ok:
                     vault_entry["has_full_text"] = True
                     manifest[source_key] = {
@@ -458,6 +469,14 @@ def main():
             log(f"  [DRY RUN] Would convert to: {output_md.name}")
             converted += 1
             continue
+
+        if output_md.exists():   # a partial stub, see above: the converters write over it
+            try:
+                log(f"  Previous version saved to {_save_copy(output_md)}")
+            except NoteNotWritten as e:
+                log(f"  ERROR: {e}")
+                failed += 1
+                continue
 
         ext = source_path.suffix.lower()
         success = False
@@ -493,7 +512,7 @@ def main():
                 content = output_md.read_text(encoding="utf-8", errors="replace")
                 if not content.startswith("---"):
                     stub = generate_stub_frontmatter(source_path.stem, metadata)
-                    output_md.write_text(stub + "\n" + content, encoding="utf-8")
+                    _write_note(output_md, stub + "\n" + content)
                     log(f"  Added stub frontmatter")
             except Exception as e:
                 log(f"  Warning: could not add frontmatter: {e}")

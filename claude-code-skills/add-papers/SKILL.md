@@ -178,12 +178,15 @@ A line reading `LOOKUP FAILED` means a network lookup (NCBI or Europe PMC) still
 If **any papers were actually added** (not all skipped/failed), update both PaperQA2 and QMD so the new papers are immediately available for `/deep-synthesis` and `/science-search`. Skip this step if every paper was skipped or failed.
 
 ```bash
-paperqa-index.py && \
-  qmd-openrouter.sh update --collection "${QMD_COLLECTION:-science}" && \
-  qmd-openrouter.sh embed --collection "${QMD_COLLECTION:-science}"
+paperqa-index.py; pqa=$?
+qmd-openrouter.sh update --collection "${QMD_COLLECTION:-science}" && \
+  qmd-openrouter.sh embed --collection "${QMD_COLLECTION:-science}"; qmd=$?
+echo "exit codes: paperqa=$pqa qmd=$qmd"
 ```
 
-**Run the chain exactly as written. Do not pipe it, or any step of it, through `tail`, `head`, `grep` or `tee`.** A pipeline reports the exit code of its last command, so a failed `update` looks successful and `embed` runs anyway. If you need less output, redirect the whole chain to a file (`> /tmp/post-intake.log 2>&1`), check `$?`, then read the end of the file. If any step fails, stop and report the error; do not run the later steps by hand.
+The two indexes are independent, so a failure in one does not stop the other. `paperqa-index.py` exits 1 when any paper could not be indexed, including an older paper that has nothing to do with this intake; read its `ERROR` lines and say which papers they name.
+
+**Run the block exactly as written. Do not pipe it, or any step of it, through `tail`, `head`, `grep` or `tee`.** A pipeline reports the exit code of its last command, so a failed `update` looks successful and `embed` runs anyway. If you need less output, wrap the block in `{ ...; } > /tmp/post-intake.log 2>&1`, then read the end of the file. If either exit code is not 0, report the error; do not run the later steps by hand.
 
 **`--collection` does not scope `update` or `embed`** (a known QMD limitation, [tobi/qmd#558](https://github.com/tobi/qmd/issues/558)). Both process every collection, so an error in a note from another collection can stop this update too. Report it; don't work around it.
 
@@ -191,7 +194,7 @@ paperqa-index.py && \
 
 This takes ~20-40 seconds for a typical 3-paper batch:
 
-- `paperqa-index.py` runs incrementally — only indexes papers not already in the sidecar (`indexed-files.json`)
+- `paperqa-index.py` runs incrementally: it indexes papers that are new or changed since the last run (`indexed-files.json`) and removes ones no longer in the vault
 - `qmd-openrouter.sh update` re-reads the vault file list (near-instant)
 - `qmd-openrouter.sh embed` generates embeddings for new chunks only (a few seconds per paper)
 

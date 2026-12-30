@@ -950,13 +950,8 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
     content = write_frontmatter(fm, body)
 
     # Generate filename
-    filename = make_filename(art)
-    outpath = VAULT_DIR / filename
-
-    if outpath.exists():
-        stem = outpath.stem
-        outpath = VAULT_DIR / f"{stem}-preprint.md"
-        filename = outpath.name
+    outpath = _free_path(make_filename(art), "preprint")
+    filename = outpath.name
 
     status_label = "full-text" if jats_md else "abstract-only"
     log(f"  → {filename} [preprint, {status_label}]")
@@ -1185,15 +1180,27 @@ def _inferred_doi_confirmed(doi, url, html, fm_inner):
 def _is_abstract_only_stub(path):
     """True when the vault file's frontmatter says enrichment_status: abstract-only."""
     try:
-        head = path.read_text(encoding="utf-8", errors="replace")[:4000]
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return re.search(r'(?m)^enrichment_status:\s*"?abstract-only"?\s*$', head) is not None
+    m = re.match(r'^---\n(.*?)\n---', text, re.DOTALL)
+    return bool(m and re.search(r'(?m)^enrichment_status:\s*"?abstract-only"?\s*$', m.group(1)))
+
+
+def _free_path(filename, suffix):
+    """Where to create a new note: `filename`, else name-suffix.md, else
+    name-suffix-2.md, -3, ... Never the path of an existing file."""
+    first = VAULT_DIR / filename
+    path, n = first, 1
+    while os.path.lexists(path):
+        path = first.with_name(f"{first.stem}-{suffix}{f'-{n}' if n > 1 else ''}.md")
+        n += 1
+    return path
 
 
 def _upgrade_stub_in_place(existing, body_md, status_label):
     """Replace an abstract-only stub's body with full text, preserving every other
-    frontmatter field. Returns 'upgraded' or 'skipped'."""
+    frontmatter field. Returns 'upgraded', 'skipped' or 'failed'."""
     existing_text = existing.read_text(encoding="utf-8")
     m = re.match(r'^---\n(.*?)\n---\n?(.*)$', existing_text, re.DOTALL)
     if not m:
@@ -1205,7 +1212,11 @@ def _upgrade_stub_in_place(existing, body_md, status_label):
         return "skipped"
     new_inner = _set_fm_field(fm_inner, "full_text", "true")
     new_inner = _set_fm_field(new_inner, "enrichment_status", status_label)
-    existing.write_text("---\n" + new_inner + "\n---\n\n" + body_md.strip() + "\n", encoding="utf-8")
+    try:
+        _replace_body(existing, "---\n" + new_inner + "\n---\n\n" + body_md.strip() + "\n", log)
+    except NoteNotWritten as e:
+        log(f"  ERROR: {e}")
+        return "failed"
     return "upgraded"
 
 
@@ -1283,7 +1294,11 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
             return "upgraded"
         new_inner = _set_fm_field(fm_inner, "full_text", "true")
         new_inner = _set_fm_field(new_inner, "enrichment_status", "publisher-html")
-        existing.write_text("---\n" + new_inner + "\n---\n\n" + md + "\n", encoding="utf-8")
+        try:
+            _replace_body(existing, "---\n" + new_inner + "\n---\n\n" + md + "\n", log)
+        except NoteNotWritten as e:
+            log(f"  ERROR: {e}")
+            return "failed"
         log(f"  Upgraded {existing.name} -> publisher-html ({reason})")
         return "upgraded"
 
@@ -1313,11 +1328,8 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
         "related_papers": [],
     }
     content = write_frontmatter(fm, "\n" + md + "\n")
-    filename = make_filename(art)
-    outpath = VAULT_DIR / filename
-    if outpath.exists():
-        pmid_s = str(art.get("pmid") or "")
-        outpath = VAULT_DIR / f"{outpath.stem}-{pmid_s if _HTML_PMID_RE.match(pmid_s) else 'html'}.md"
+    pmid_s = str(art.get("pmid") or "")
+    outpath = _free_path(make_filename(art), pmid_s if _HTML_PMID_RE.match(pmid_s) else "html")
     if outpath.resolve().parent != VAULT_DIR.resolve():
         log(f"  Output path {outpath} is outside the vault directory; refusing")
         return "failed"
@@ -1355,6 +1367,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
+from safe_write import NoteNotWritten, replace_body as _replace_body  # noqa: E402
 
 
 # ── File generation ────────────────────────────────────────────────────────────
@@ -1515,14 +1528,8 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
     ris_abstract = (ris_record or {}).get("abstract")
 
     # Generate filename
-    filename = make_filename(art)
-    outpath = VAULT_DIR / filename
-
-    # Handle filename collision
-    if outpath.exists():
-        stem = outpath.stem
-        outpath = VAULT_DIR / f"{stem}-{art_pmid}.md"
-        filename = outpath.name
+    outpath = _free_path(make_filename(art), art_pmid)
+    filename = outpath.name
 
     content = make_vault_content(art, fulltext_md=fulltext_md,
                                  fulltext_src=fulltext_src, ris_abstract=ris_abstract)

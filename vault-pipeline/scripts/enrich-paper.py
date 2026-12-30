@@ -35,7 +35,8 @@ import datetime
 from pathlib import Path
 from urllib.request import urlopen
 from urllib.parse import urlencode
-from urllib.error import URLError
+from http.client import HTTPException
+from urllib.error import HTTPError
 import xml.etree.ElementTree as ET
 
 # ── Configuration ──────────────────────────────────────────────────────────────
@@ -190,18 +191,35 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field  # noqa: E402
+from safe_write import NoteNotWritten, write_text as _write_note  # noqa: E402
 
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
+
+# Set when a request in the current paper's lookup got no usable answer. A
+# lookup that failed is not a paper PubMed does not have, so enrich_file()
+# writes nothing for it (same flag as upgrade-stubs.py / upgrade-preprints.py).
+_net = {"failed": False}
+
 
 def ncbi_get(endpoint, params):
     url = f"{NCBI_BASE}/{endpoint}?{urlencode(params)}"
     time.sleep(RATE_LIMIT_DELAY)
     try:
         with urlopen(url, timeout=20) as r:
-            return r.read().decode("utf-8")
-    except URLError as e:
+            text = r.read().decode("utf-8", errors="replace")
+        if not text.strip():
+            log("  Empty reply from PubMed")
+            _net["failed"] = True
+            return None
+        return text
+    except (OSError, HTTPException) as e:
+        # OSError, not URLError: a read timeout raises a bare TimeoutError.
         log(f"  Network error: {e}")
+        # Only a 404 is an answer. A 403 is a block or a filtering proxy, and
+        # a 400 or 408 says nothing about the paper.
+        if not (isinstance(e, HTTPError) and e.code == 404):
+            _net["failed"] = True
         return None
 
 
@@ -213,7 +231,9 @@ def search_pmids(query):
         return []
     try:
         return json.loads(data)["esearchresult"]["idlist"]
-    except Exception:
+    except Exception as e:
+        log(f"  Unusable PubMed search reply: {type(e).__name__}: {e}")
+        _net["failed"] = True
         return []
 
 
@@ -227,6 +247,7 @@ def fetch_article(pmid):
         return _parse_xml(article) if article is not None else None
     except ET.ParseError as e:
         log(f"  XML parse error: {e}")
+        _net["failed"] = True
         return None
 
 
@@ -639,11 +660,23 @@ def merge_pubmed(fm, art):
     return fm, changes
 
 
+def read_note(path):
+    """The note's text, or None (with an ERROR line) if it cannot be read. One
+    bad file must not stop the others."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        log(f"  ERROR: cannot read {path.name}, skipped: {e}")
+        return None
+
+
 def enrich_file(filepath, dry_run=False, force=False):
     filepath = Path(filepath)
     log(f"\n{'[DRY RUN] ' if dry_run else ''}-- {filepath.name}")
 
-    text = filepath.read_text(encoding="utf-8")
+    text = read_note(filepath)
+    if text is None:
+        return "failed"
     fm, body = parse_frontmatter(text)
 
     if not fm:
@@ -654,10 +687,17 @@ def enrich_file(filepath, dry_run=False, force=False):
         log("  Grant file -- skipping PubMed lookup")
         return "skipped"
 
+    _net["failed"] = False
     art, strategy = find_pubmed_record(fm, filepath, body=body, force=force)
 
     if strategy == "already_enriched":
         return "skipped"
+
+    if art is None and _net["failed"]:
+        # Could not check is not "checked, nothing found". Leave the note
+        # exactly as it is; the next run tries again.
+        log("  PubMed lookup failed on a network error; note left unchanged")
+        return "unchecked"
 
     if art is None:
         log(f"  No PubMed match ({strategy})")
@@ -673,8 +713,11 @@ def enrich_file(filepath, dry_run=False, force=False):
         if fm.get("status") == "in-press":
             log("  in-press paper without PMID — not stamping failed (will retry on next cycle)")
             return "failed"
+        if dry_run:
+            log("  [DRY RUN] Would set enrichment_status: failed")
+            return "failed"
         fm["enrichment_status"] = "failed"
-        filepath.write_text(write_frontmatter(fm, body), encoding="utf-8")
+        _write_note(filepath, write_frontmatter(fm, body))
         log("  Set enrichment_status: failed")
         return "failed"
 
@@ -693,7 +736,7 @@ def enrich_file(filepath, dry_run=False, force=False):
         log("  [DRY RUN] Not written")
         return "skipped"
 
-    filepath.write_text(write_frontmatter(updated_fm, body), encoding="utf-8")
+    _write_note(filepath, write_frontmatter(updated_fm, body))
     log("  Saved")
     return "enriched"
 
@@ -712,7 +755,10 @@ def main():
         targets = sorted(f for f in VAULT_DIR.glob("*.md") if not f.name.startswith("_"))
         if not args.force:
             def needs_enrichment(p):
-                fm, _ = parse_frontmatter(p.read_text(encoding="utf-8"))
+                text = read_note(p)
+                if text is None:
+                    return False
+                fm, _ = parse_frontmatter(text)
                 # Skip preprint and in-review papers — handled by sibling scripts
                 if fm.get("status") in ("preprint", "in-review"):
                     return False
@@ -742,7 +788,7 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    counts = {"enriched": 0, "skipped": 0, "failed": 0}
+    counts = {"enriched": 0, "skipped": 0, "failed": 0, "unchecked": 0}
     failed = []
 
     for f in targets:
@@ -750,7 +796,11 @@ def main():
             log(f"Not found: {f}")
             counts["failed"] += 1
             continue
-        result = enrich_file(f, dry_run=args.dry_run, force=args.force)
+        try:
+            result = enrich_file(f, dry_run=args.dry_run, force=args.force)
+        except NoteNotWritten as e:
+            log(f"  ERROR: {e}")
+            result = "failed"
         counts[result] += 1
         if result == "failed":
             failed.append(f.name)
@@ -760,6 +810,9 @@ def main():
         f"Failed: {counts['failed']}")
     if failed:
         log(f"No match: {', '.join(failed)}")
+    if counts["unchecked"]:
+        log(f"WARNING: {counts['unchecked']} paper(s) could not be checked (network error); "
+            f"notes unchanged, retried on the next run")
 
 
 if __name__ == "__main__":

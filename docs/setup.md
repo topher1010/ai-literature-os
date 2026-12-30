@@ -111,9 +111,10 @@ Add 3 well-cited open-access PMIDs to a test vault. This exercises the full inta
 set -a; source ~/.config/ai-literature-os.env; set +a   # if not already loaded
 cd $REPO/vault-pipeline/scripts
 
-# Three landmark open-access papers (substitute your own if you want).
-# These should all return PMC full text.
-./add-paper.py 26196891 28489685 24013207
+# Three open-access papers on one theme (substitute your own if you want):
+# AlphaFold (Nature 2021), the AlphaFold database (NAR 2022) and AlphaFold 3
+# (Nature 2024). All three should report "[pmcid]", which means PMC full text.
+./add-paper.py 34265844 34791371 38718835
 
 # Register the vault with QMD once, under the collection name the pipeline
 # expects (QMD_COLLECTION, default "science").
@@ -125,6 +126,9 @@ cd $REPO/vault-pipeline/scripts
 ./relate-papers.sh
 ./cluster-vault-graph.py full-run --resolution 4.0
 ./generate-index.py
+
+# Build the PaperQA2 index that /deep-synthesis and pqa-query.sh read
+./paperqa-index.py
 ```
 
 Verify success:
@@ -134,12 +138,17 @@ ls "$VAULT_DIR"      # should show 3 .md files
 ls "$NAV_DIR"        # should show _index.md, _topic-*.md, _related-papers.json
 
 # Search with QMD
-./qmd-openrouter.sh vsearch "your search term" -c science
+./qmd-openrouter.sh vsearch "protein structure prediction" -c science
+
+# Ask a question with PaperQA2 (30 to 60 seconds; calls paid models)
+./pqa-query.sh "How does AlphaFold 3 differ from the original AlphaFold?"
 ```
 
 If all of these produced output, the install works. Three papers are too few for meaningful clusters; that is expected.
 
 ## Step 6: Real vault
+
+> **Keep your own notes outside `VAULT_DIR`.** The nightly run treats every Markdown file there that has a property header as a paper: it adds tags and other properties, can replace a short title, and sends the text to the model services. It can also replace the text of a paper file, for example when full text appears for a paper that had only an abstract. Anything you wrote in that text goes with it. The previous version is saved to `$NAV_DIR/replaced-notes/` first (the log gives the path), but nothing puts your notes back for you. In the properties at the top, your own tags are kept, but `key_findings` is rewritten when a paper is tagged. Enrichment and upgrades also drop comments and empty properties from that header, and join text that runs over several lines into one line.
 
 Three intake paths. Pick whichever fits how you already work:
 
@@ -169,6 +178,12 @@ Drop PDFs into `$SOURCE_DIR/`. Then run:
 ```bash
 ./sync-vault.sh
 ```
+
+**Duplicates.** The sync moves a file out of the vault only when it is clearly redundant: it shares a PMID, a DOI or the full title with another file, no detail conflicts, and its text is in the copy that stays (at least 80% of it, with no more than about 50 words missing). An abstract next to its full text is the usual case, and the full text always stays. The file goes to `$NAV_DIR/removed-duplicates/`. Nothing is deleted: move it back into the vault to undo. Before you empty the folder, look through the files for notes, tags or properties you added yourself; a few added words are not enough to stop a move, and they are not copied to the file that stays.
+
+Everything else is left alone and written to `sync-vault.log` as an `UNCERTAIN DUPLICATE` line for you to decide: a supplement with the article's DOI, your own notes with a paper's PMID, a preprint and its published version, or a PDF next to a PubMed Central copy (the PDF has references the other lacks). If you settle one by hand, move the file you do not want out of the vault.
+
+If a run would move more than 5 files and more than 5% of the vault, it moves nothing and reports an error. This can happen on a first import with many real duplicates. Check the list with `./check-duplicates.py --auto-resolve --dry-run`, then run `./check-duplicates.py --auto-resolve --allow-many` once. Keep `NAV_DIR` outside `VAULT_DIR`.
 
 The first run on a real vault will be slow (proportional to paper count + your network bandwidth for PMC fetches and embedding API calls). Subsequent runs are incremental.
 

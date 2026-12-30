@@ -74,7 +74,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 | `pubmed` | `enrich-paper.py`, `convert-vault.py` | PubMed metadata; full text, if any, from PDF conversion. |
 | `llm` | `enrich-llm.py` | Metadata extracted by an LLM for a paper PubMed could not match. |
 | `abstract-only` | `add-paper.py` | No full text yet. The nightly stub upgrade re-checks these. |
-| `failed` | `enrich-paper.py` | PubMed lookup found no match. `enrich-llm.py` picks these up. In-press papers and papers already enriched by the LLM are never stamped `failed`. |
+| `failed` | `enrich-paper.py` | PubMed lookup found no match. `enrich-llm.py` picks these up. A lookup that failed on a network error is not a "no match": the note is left unchanged and retried. In-press papers and papers already enriched by the LLM are never stamped `failed`. |
 
 `fulltext_tier.py` also recognizes `user-supplied-xml` and `arxiv-preprint` (top tier) for files you add by hand; no shipped script sets them.
 
@@ -91,7 +91,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 
 - `add-paper.py --html` and `extract-mhtml.py` refuse to overwrite a body that is already tier 2 or 3.
 - `upgrade-stubs.py` runs three phases each night: abstract-only stubs to JATS, PDF text to longer JATS, and publisher HTML to JATS whenever a real body appears.
-- `check-duplicates.py` ranks copies by PMID, then tier, then integration, then word count, so a long PDF copy never evicts a cleaner HTML or JATS copy.
+- `check-duplicates.py` only keeps a copy from the highest tier present, and only moves a file whose text is already in the kept copy. An abstract never replaces full text, and a long PDF copy never evicts a cleaner HTML or JATS copy.
 - Europe PMC is used to *discover* PMCIDs that PubMed has not linked yet; the text itself comes from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup.
 
 ## The navigation layer (`$NAV_DIR`)
@@ -108,14 +108,16 @@ Three layers of pull-based navigation. The vault is the data; this is how you fi
 
 | File | Written by | Contents |
 |---|---|---|
-| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper, computed from embeddings already in QMD (zero API calls). The canonical source for "what is near this paper". Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it. |
+| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper, computed from embeddings already in QMD (zero API calls). The canonical source for "what is near this paper". Recomputed in full on every run, so deleted papers drop out and new ones appear in older papers' lists. Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it. |
 | `_added-dates.json` | `add-paper.py`, `upgrade-preprints.py`, `added-dates-backfill.py` | When and how each paper was added (`via`: `manual`, `digest-save`, ...). Entries are never overwritten; writers take a lock. Read by the digest's drift check. |
 | `_organism-facet.json` | `extract-organism.py` (on demand) | Organism per paper from PubMed MeSH check-tags. No LLM calls. |
 | `_last-checked.json` | `upgrade-preprints.py`, `upgrade-stubs.py` | When each paper was last checked, per script. The nightly `--batch` runs take the least recently checked papers first, so none is starved. A network failure is not recorded, so that paper is retried first. Disposable. |
 | `_manifest.json` | `convert-vault.py` | Converted sources, so re-converting the same PDF is a no-op. `skip: true` blocks a source permanently. |
 | `_topic-bridges.md` | `cluster-vault-graph.py` | Papers that bridge two or more clusters. |
 | `_topic-other.md` | `cluster-vault-graph.py` | Papers with no embedding yet. Growth here is an embedding problem, not a clustering one. |
-| `paperqa-index/` | `paperqa-index.py` | PaperQA2's `.pkl` index. Tracks body-text sha256 per file, so full-text upgrades trigger a re-index and frontmatter-only edits do not. |
+| `paperqa-index/` | `paperqa-index.py` | PaperQA2's `.pkl` index. Tracks body-text sha256 and the PaperQA2 document key per file (`indexed-files.json`), so full-text upgrades trigger a re-index, frontmatter-only edits do not, and the text of deleted papers and older versions is removed. |
+| `removed-duplicates/` | `check-duplicates.py` | Copies the duplicate check took out of the vault. Move a file back to undo. |
+| `replaced-notes/` | `upgrade-stubs.py`, `upgrade-preprints.py`, `convert-vault.py`, `add-paper.py`, `extract-mhtml.py` | The version of a paper file from before its body was replaced. An earlier copy is never overwritten (`-2`, `-3`, ...). |
 | `health-reports/` | vault librarian | Dated health reports (the default `REPORT_DIR`). |
 
 ## The Pipeline Contract: hard rules
@@ -125,6 +127,7 @@ Anything that writes into the vault must obey these. Past violations caused embe
 1. **Paper markdown in `$VAULT_DIR` is primary content.** QMD embeds it. **Never write derived metadata into it as a recurring operation.**
 2. **Derived artifacts live in `$NAV_DIR`.** Topic clusters, index files, sidecars, caches, manifests. Outside the search stack's scan path; never embedded.
 3. **Any write to paper frontmatter is a deliberate re-embedding event.** It changes the file hash and triggers a QMD re-embed.
+   **The body belongs to the pipeline.** The nightly run can replace the text of a paper file with a better source, so users should keep their own notes in a separate file outside `$VAULT_DIR`. A script that replaces a body must go through `replace_body()` in `safe_write.py`, which saves the old file to `$NAV_DIR/replaced-notes/` first and changes nothing if it cannot.
 4. **Sidecars are authoritative for volatile data.** `_related-papers.json` for neighbors, `_added-dates.json` for add dates, `_organism-facet.json` for organism. Never write these into frontmatter.
 5. **QMD `--collection` does not scope `embed` or `update`.** Upstream bug ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)). Cron ordering does the scoping. **Never combine `-f` (force) with `-c` (collection)**: the `-c` is dropped and `-f` wipes vectors globally.
 6. **Every QMD call that can embed goes through `qmd-openrouter.sh`.** A bare `qmd embed` uses QMD's small local model; the patched store then refuses to mix dimensions.
@@ -204,20 +207,20 @@ Per paper: resolve DOIs and URLs to PMIDs (anything unrecognized is skipped, bec
 For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` then runs:
 
 1. **Convert.** Docling extracts text and structure (pdftotext as fallback). A PDF whose DOI is already in the vault with full text is skipped; one that matches an abstract-only stub fills it in.
-2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` by PMID, DOI and title; the canonical copy is chosen by PMID, full-text tier, integration, word count, then filename length.
+2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` finds files that share a valid PMID, a valid DOI or a full title. It moves a file to `$NAV_DIR/removed-duplicates/` only when no detail conflicts (IDs, year, authors, title) and its text is in the copy that stays (at least 80%, with at most 50 three-word runs missing); nothing is deleted. If the kept copy has no PMID, it takes over the PMID and any missing citation fields. Everything else is reported as `UNCERTAIN DUPLICATE` and left in place. A run that would move more than 5 files and more than 5% of the vault moves nothing and exits 1 (`--allow-many` overrides).
 3. **Enrich from PubMed.** `enrich-paper.py` searches by PMID, DOI, author and page, author and keywords, title, filename, then author alone. Every non-DOI match must share an author surname, and the PubMed title must appear in the body. Unenriched is better than falsely matched.
 4. **LLM fallback.** `enrich-llm.py` sends the first 60 lines of a `failed` paper to `claude -p` (Sonnet, zero tools) for title, authors, year, journal and DOI (up to 3 per night).
 5. **Dedup, pass 2.** Enrichment cleans the noisy Docling title, so a title match against an existing copy can now succeed.
 6. **Stub upgrade.** `upgrade-stubs.py`, the three phases above (up to 10 per night).
 7. **Preprint upgrade.** `upgrade-preprints.py` checks whether a preprint has been published (up to 5).
 8. **Preprint JATS retry.** Up to 5 abstract-only bioRxiv or medRxiv stubs are re-fetched with `add-paper.py --biorxiv` (bioRxiv rate-limits, so a fetch that failed at intake gets another chance).
-9. **Integrate.** `integrate-paper.sh` sends each new paper to `claude -p` with zero tools and gets back JSON with `tags` and `key_findings`; the script validates the JSON and patches that paper's frontmatter (up to 20 per night).
+9. **Integrate.** `integrate-paper.sh` sends each new paper to `claude -p` with zero tools and gets back JSON with `tags` and `key_findings`; the script validates the JSON and patches that paper's frontmatter (up to 20 per night). Tags already in the note are kept and the new ones added; `key_findings` belongs to the pipeline and is replaced. A note whose frontmatter is not valid YAML gets an `ERROR` line and is left alone.
 10. **Re-embed.** `qmd-openrouter.sh update`, then `embed` only if `update` succeeded. Never a forced re-embed. Then two storage checks: vec0 row-count parity and per-document chunk gaps.
 11. **Relate.** `relate-papers.sh` rebuilds `_related-papers.json`.
 12. **Cluster and index.** `cluster-vault-graph.py full-run`, then `generate-index.py`.
-13. **PaperQA2 index.** `paperqa-index.py` re-indexes papers whose body sha256 changed.
+13. **PaperQA2 index.** `paperqa-index.py` indexes new papers and papers whose body sha256 changed, and removes deleted papers and outdated versions. It refuses to remove more than half of an index of 100 or more papers, which is what an unmounted vault looks like.
 
-Every step logs and continues on failure.
+A failed step does not stop the later ones. It writes an `ERROR: step '...' failed` line to `sync-vault.log`, and the script exits 1 at the end, so a cron wrapper or monitor can tell. `paperqa-index.py` counts as failed when any paper could not be indexed. The converter, the upgraders, `enrich-paper.py`, `enrich-llm.py` and `integrate-paper.sh` log a problem with a single paper and still exit 0; `enrich-paper.py` does so even when PubMed could not be reached at all (it logs a `WARNING` with the number of papers it could not check).
 
 ### Unpublished, in-review and preprint manuscripts
 

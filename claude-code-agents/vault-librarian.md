@@ -409,7 +409,8 @@ The sync log is append-only. Counting 429s over the whole file returns errors fr
 LOG="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
 START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 [ -n "$START" ] && tail -n "+$START" "$LOG" | grep -cE "429|RESOURCE_EXHAUSTED"
-[ -n "$START" ] && tail -n "+$START" "$LOG" | grep -iE "error|fail" | tail -5
+[ -n "$START" ] && tail -n "+$START" "$LOG" | grep -E "ERROR|FATAL"                       # every one, no tail
+[ -n "$START" ] && tail -n "+$START" "$LOG" | grep -iE "error|fail" | grep -vE "ERROR|FATAL" | tail -5
 ```
 
 **Unattended:** `## 6e 429 signal` (also covers a second collection's embed log if `OTHER_EMBED_LOG` is set).
@@ -418,6 +419,8 @@ START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 - 1 to 50: INFO; single throttled requests are retried
 - more than 50 in one run: WARNING; routing for the embedding model may be degrading
 - more than 500 in one run: CRITICAL; needs attention before the next cron
+
+**Failed steps.** `sync-vault.sh` writes `ERROR: step '<name>' failed (exit N)` for each step that failed, then a summary line, and exits 1. Report every one: WARNING, or CRITICAL when the step is `qmd update`, `qmd embed` or `PaperQA2 index` (search or synthesis is out of date) or the same step failed in the previous report. Indented `ERROR` lines are single papers: INFO, unless most of a batch failed.
 
 **Active model:**
 
@@ -507,7 +510,7 @@ Slow-burn risks the user should not have to remember. Keep it short. Default to 
 
 #### 9a. PaperQA2 index cruft
 
-`paperqa-index.py` re-adds changed papers without removing their old chunks, so the index slowly accumulates stale chunks until a full rebuild.
+`paperqa-index.py` removes deleted papers and the old text of changed ones. An index built before it recorded document keys (sidecar entries without a `dockey`) can still hold stale text; the script then logs an `ERROR` asking for one `--rebuild`. Repeat that request in the report until it is done.
 
 **There is no elapsed-time rebuild schedule. Never compute or report "days since last rebuild."** A day counter on one install escalated to "108 days overdue" while the real cruft metric was flat. Measure the trigger instead: index size per paper against the baseline recorded right after the last rebuild (`PQA_BASELINE_KB_PER_PAPER`), and indexed-versus-actual drift.
 
@@ -528,7 +531,7 @@ grep -o "Loaded: [0-9,]* papers already indexed" "${LOG_DIR:-${XDG_STATE_HOME:-$
 
 #### 9b. Duplicate auto-resolve safety
 
-`check-duplicates.py` picks a canonical file, but title-only duplicate groups can still auto-resolve. Look in the most recent sync run:
+`check-duplicates.py` moves a file to `$NAV_DIR/removed-duplicates/` (`MOVED DUPLICATE` lines) only when its text is already in the copy that stays. Everything else stays in the vault and is logged as `UNCERTAIN DUPLICATE`. If it would move an unusually large share of the vault, it moves nothing and logs an `ERROR` naming the count: WARNING, and suggest checking the list with `--dry-run`, because placeholder or wrong IDs look like this. Look in the most recent sync run:
 
 ```bash
 LOG="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
@@ -539,8 +542,9 @@ START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 **Unattended:** `## 9b duplicates`.
 
 - None: OK.
-- A few title-only events, filenames clearly related: INFO.
-- Many, ambiguous titles, or unrelated papers merged or deleted: WARNING; recommend dry-run or manual review for title-only groups.
+- `UNCERTAIN DUPLICATE` lines: INFO; list the files and the reason so the user can decide. They repeat every night until resolved.
+- A few `MOVED DUPLICATE` lines, filenames clearly related: INFO.
+- Many moves, or unrelated papers moved: WARNING; recommend moving the wrong ones back and running `check-duplicates.py --auto-resolve --dry-run`.
 
 ## Report format
 
