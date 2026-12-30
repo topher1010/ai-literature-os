@@ -30,7 +30,7 @@ PUBMED = ('<PubmedArticle><MedlineCitation><PMID>{0}</PMID><Article><Publication
 class Refetch(SandboxCase):
     def setUp(self):
         super().setUp()
-        self.asked, self.down, self.answer = [], False, None
+        self.asked, self.down, self.answer, self.meanwhile = [], False, None, lambda: None
         for n in (1, 2, 3):
             self.old(n)
 
@@ -42,6 +42,7 @@ class Refetch(SandboxCase):
 
     def run_it(self, *args):
         def get(url, params=None, *waits):
+            self.meanwhile()
             if (params or {}).get("db") == "pubmed":
                 return "<PubmedArticleSet>" + "".join(PUBMED.format(p, "<PublicationType>Retracted Publication</PublicationType>" * (p == "2"))
                                        for p in params["id"].split(",")) + "</PubmedArticleSet>"
@@ -121,6 +122,38 @@ class Refetch(SandboxCase):
         out, code = self.run_it("--limit", "1")
         self.assertEqual(code, 0, out)
         self.assertIn("no full text: 1", out)
+
+    def test_a_note_changed_during_the_run_is_left_alone_and_done_next_time(self):
+        """The vault is read at the start; the user writes in P2 while P1 is fetched."""
+        for name, args, change in (
+                ("a remark", (), lambda p: p.write_text(p.read_text() + "\nMy remark.\n")),
+                ("a property", (), lambda p: p.write_text(p.read_text().replace("my_field: kept", "my_field: new"))),
+                ("deleted", (), lambda p: p.unlink()),
+                ("a remark", ("--notices",), lambda p: p.write_text(p.read_text() + "\nMy remark.\n")),
+                ("a property", ("--notices",), lambda p: p.write_text(p.read_text().replace("my_field: kept", "my_field: new"))),
+                ("deleted", ("--notices",), lambda p: p.unlink())):
+            with self.subTest(name, args=args):
+                (self.nav / "_refetch.json").unlink(missing_ok=True)
+                for n in (1, 2, 3):
+                    self.old(n)
+                note, after = self.vault / "P2.md", []
+
+                def meanwhile():
+                    if not after:
+                        change(note)
+                        after.append(note.read_bytes() if note.exists() else None)
+                self.meanwhile = meanwhile
+                out, code = self.run_it(*args)
+                self.assertEqual(note.read_bytes() if note.exists() else None, after[0], out)
+                self.assertEqual(code, 1, out)
+                self.assertIn("P2.md was changed while this command was running", out)
+                for other in ("P1.md", "P3.md"):   # the rest is done
+                    self.assertIn("type: review", (self.vault / other).read_text())
+                if note.exists():   # and so is this one, the next time
+                    out, code = self.run_it(*args)
+                    self.assertEqual(code, 0, out)
+                    self.assertTrue("retracted: true" in note.read_text() or "KEPT the text of P2.md" in out, out)
+                    self.assertTrue("My remark." in note.read_text() or "my_field: new" in note.read_text())
 
     ABSTRACT_ONLY = "<article><front><article-meta><abstract><p>Only this.</p></abstract></article-meta></front></article>"
 

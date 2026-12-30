@@ -85,7 +85,7 @@ No keys, network, database or packages to install. The digest needs Node 24; the
 ```bash
 (cd research-digest/pipeline && npm test)              # 160 tests
 (cd research-digest/frontend && npm test)              # 95 tests
-python3 -m unittest discover -s vault-pipeline/tests   # 143 tests
+python3 -m unittest discover -s vault-pipeline/tests   # 145 tests
 ```
 
 The Python tests run the real scripts on a made-up vault in a temporary folder. They cover text conversion, PubMed records, imports, PDF matching, dry runs, the duplicate check, safe writes and saved copies, failure reporting and the PaperQA2 index, not the whole pipeline. Without PyYAML, numpy or beautifulsoup4, the tests that need them are skipped and say so.

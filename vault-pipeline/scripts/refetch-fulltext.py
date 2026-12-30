@@ -29,6 +29,8 @@ What it does to a note:
     PubMed do not account for: a sentence, one word, a [[link]], a callout, a task,
     a highlight. The same goes if the new text would lack something. If a KEPT
     note holds nothing of yours, say so with --unedited and run it again.
+  - A note that is changed while the command runs is left alone and reported as
+    an ERROR; the next run does it.
   - What it cannot see: text you deleted comes back, and a remark that is word for
     word a line of the paper counts as the paper's.
 
@@ -212,6 +214,17 @@ def notices_changed(header, record):
         or (now.get("type") or "primary") in ("primary", "research") and status["type"] != "primary"
 
 
+def check_unchanged(path, header, body):
+    """The vault is read at the start of the run, which can take hours. A note
+    that was changed since then is left alone, not overwritten with what it was."""
+    try:
+        same = load_note(path) == (header, body)
+    except (OSError, ValueError):
+        same = False
+    if not same:
+        raise NoteNotWritten(f"{path.name} was changed while this command was running; run it again for this note")
+
+
 def describe(old, new):
     """What the new text adds, in a few words."""
     def tables(t):
@@ -252,6 +265,13 @@ def update_notices(notes, dry_run):
             remember(body, path.name)   # so that its PDF, or PMC, may replace it later
         if not record or not notices_changed(header, record):
             continue
+        if not dry_run:
+            try:
+                check_unchanged(path, header, body)
+            except NoteNotWritten as e:
+                print(f"ERROR: left alone: {e}")
+                failed += 1
+                continue
         changed += 1
         flag = "RETRACTED" if record["retracted"] else "; ".join(record["notices"]) or f"type: {record['type']}"
         print(f"{'WOULD FLAG' if dry_run else 'FLAGGED'} {path.name}: {flag}")
@@ -363,6 +383,8 @@ def one_paper(path, header, body, fields, record, pmcid, dry_run):
         if not dry_run and not is_unedited(body):
             remember(body, path.name)
         return "unchanged"
+    if not dry_run:
+        check_unchanged(path, header, body)
     print(f"    {'would become' if dry_run else 'updated'}: {describe(body, new)}"
           + (" RETRACTED" if record and record["retracted"] else ""))
     if not dry_run:
