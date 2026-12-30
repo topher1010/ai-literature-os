@@ -142,19 +142,33 @@ class PaperQAIndex(SandboxCase):
         self.index(rc=1)
         self.assertEqual(self.embedded, [])
 
-    def test_a_rebuild_cut_short_keeps_the_previous_index(self):
+    def test_a_rebuild_cut_short_does_not_go_live_and_can_go_on(self):
+        self.note("Third.md", "THIRDCLAIM", title="Third")
         self.index()
-        good = self.snapshot(self.pkl.parent)
-        backup = {f"{name}.bak": data for name, data in good.items()}
+        live = self.snapshot(self.pkl.parent)
         self.env["FAKE_PQA_FAIL_AFTER"] = "1"
-        for _ in range(2):   # a second failure must not replace the backup
-            out = self.index("--rebuild", rc=1)
-            self.assertIn("the rebuild is incomplete (1 of 2 papers)", out)
-            self.assertLessEqual(backup.items(), self.snapshot(self.pkl.parent).items())
+        out = self.index("--rebuild", rc=1)
+        self.assertIn("the rebuild is not finished (1 of 3 papers). The index in use is unchanged", out)
+        self.assertLessEqual(live.items(), self.snapshot(self.pkl.parent).items())
+        self.index()   # the nightly run neither uses it nor pays for the rest
+        self.assertEqual(self.embedded, [])
+        self.env["FAKE_PQA_FAIL_AFTER"] = "2"
+        self.index("--rebuild", rc=1)
+        self.assertEqual(self.embedded, ["Old.md"])   # Keep.md was done before
+        self.assertLessEqual(live.items(), self.snapshot(self.pkl.parent).items())
         del self.env["FAKE_PQA_FAIL_AFTER"]
-        self.index()   # fills the gap, so the backup is no longer needed
-        self.assertEqual((self.hits("OLDCLAIM"), self.hits("KEPTCLAIM")), (1, 1))
+        self.index("--rebuild")
+        self.assertEqual(self.embedded, ["Third.md"])
+        self.assertEqual([self.hits(w) for w in ("KEPTCLAIM", "OLDCLAIM", "THIRDCLAIM")], [1, 1, 1])
         self.assertEqual(sorted(self.snapshot(self.pkl.parent)), ["docs.pkl", "indexed-files.json"])
+
+    def test_one_unreadable_paper_does_not_hold_up_a_rebuild(self):
+        self.index()
+        (self.vault / "Latin1.md").write_bytes(b"---\ntitle: Mu\xf1oz\n---\nText.\n")
+        out = self.index("--rebuild", rc=1)   # the index in use does not have it either
+        self.assertNotIn("not finished", out)
+        self.assertEqual(sorted(self.snapshot(self.pkl.parent)), ["docs.pkl", "indexed-files.json"])
+        self.assertEqual(self.hits("KEPTCLAIM"), 1)
 
 
 @unittest.skipIf(np is None, "needs numpy")
