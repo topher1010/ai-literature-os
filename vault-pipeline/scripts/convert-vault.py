@@ -34,6 +34,7 @@ from pathlib import Path
 
 # The /add-papers skill loads this file by path, so its folder may not be on sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from safe_write import NoteNotWritten, replace_body as _replace_body, save_copy as _save_copy  # noqa: E402
 from safe_write import write_text as _write_note  # noqa: E402
 
 # --- CONFIGURATION ---
@@ -323,7 +324,7 @@ def upgrade_stub_with_pdf(stub_path, pdf_path):
                 fm_block, count=1, flags=re.MULTILINE,
             )
 
-        _write_note(stub_path, fm_block + "\n" + new_body)
+        _replace_body(stub_path, fm_block + "\n" + new_body, log)
         return True, method, quality
     finally:
         if tmp_md.exists():
@@ -434,7 +435,11 @@ def main():
                     converted += 1
                     continue
 
-                ok, method, quality = upgrade_stub_with_pdf(stub_path, source_path)
+                try:
+                    ok, method, quality = upgrade_stub_with_pdf(stub_path, source_path)
+                except NoteNotWritten as e:
+                    log(f"  ERROR: {e}")
+                    ok = False
                 if ok:
                     vault_entry["has_full_text"] = True
                     manifest[source_key] = {
@@ -463,6 +468,14 @@ def main():
             log(f"  [DRY RUN] Would convert to: {output_md.name}")
             converted += 1
             continue
+
+        if output_md.exists():   # a partial stub, see above: the converters write over it
+            try:
+                log(f"  Previous version saved to {_save_copy(output_md)}")
+            except NoteNotWritten as e:
+                log(f"  ERROR: {e}")
+                failed += 1
+                continue
 
         ext = source_path.suffix.lower()
         success = False

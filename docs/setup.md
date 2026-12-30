@@ -148,6 +148,8 @@ If all of these produced output, the install works. Three papers are too few for
 
 ## Step 6: Real vault
 
+> **Keep your own notes in a separate file.** The nightly run can replace the text of a paper file, for example when full text appears for a paper that had only an abstract. Anything you wrote in that text goes with it. The previous version is saved to `$NAV_DIR/replaced-notes/` first (the log gives the path), but nothing puts your notes back for you.
+
 Three intake paths. Pick whichever fits how you already work:
 
 ### A: PMID list (RIS or text file)
@@ -177,7 +179,7 @@ Drop PDFs into `$SOURCE_DIR/`. Then run:
 ./sync-vault.sh
 ```
 
-**Duplicates.** The sync moves a file out of the vault only when it is clearly redundant: it shares a PMID, a DOI or the full title with another file, no detail conflicts, and at least 80% of its text is in the copy that stays. An abstract next to its full text is the usual case, and the full text always stays. The file goes to `$NAV_DIR/removed-duplicates/`. Nothing is deleted: move it back into the vault to undo, or empty the folder when you are sure.
+**Duplicates.** The sync moves a file out of the vault only when it is clearly redundant: it shares a PMID, a DOI or the full title with another file, no detail conflicts, and its text is in the copy that stays (at least 80% of it, with no more than about 50 words missing). An abstract next to its full text is the usual case, and the full text always stays. The file goes to `$NAV_DIR/removed-duplicates/`. Nothing is deleted: move it back into the vault to undo. Before you empty the folder, look through the files for notes, tags or properties you added yourself; a few added words are not enough to stop a move, and they are not copied to the file that stays.
 
 Everything else is left alone and written to `sync-vault.log` as an `UNCERTAIN DUPLICATE` line for you to decide: a supplement with the article's DOI, your own notes with a paper's PMID, a preprint and its published version, or a PDF next to a PubMed Central copy (the PDF has references the other lacks). If you settle one by hand, move the file you do not want out of the vault.
 

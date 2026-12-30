@@ -139,7 +139,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field  # noqa: E402
-from safe_write import write_text as _write_note  # noqa: E402
+from safe_write import NoteNotWritten, replace_body as _replace_body, write_text as _write_note  # noqa: E402
 
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
@@ -400,7 +400,7 @@ def upgrade_file(filepath, dry_run=False):
     fm["full_text"] = True
     fm["enrichment_status"] = src
     new_body = "\n" + md + "\n"
-    _write_note(filepath, write_frontmatter(fm, new_body))
+    _replace_body(filepath, write_frontmatter(fm, new_body), log)
     log(f"  Upgraded to {src} status")
     return "upgraded"
 
@@ -475,7 +475,7 @@ def upgrade_to_pmc(filepath, dry_run=False):
     fm["full_text"] = True
     fm["enrichment_status"] = "pmcid"
     new_body = "\n" + pmc_text + "\n"
-    _write_note(filepath, write_frontmatter(fm, new_body))
+    _replace_body(filepath, write_frontmatter(fm, new_body), log)
     log(f"  Upgraded PDF/pubmed text to PMC full text")
     return "upgraded"
 
@@ -541,7 +541,7 @@ def upgrade_html_to_jats(filepath, dry_run=False):
     fm["full_text"] = True
     fm["enrichment_status"] = src
     new_body = "\n" + md + "\n"
-    _write_note(filepath, write_frontmatter(fm, new_body))
+    _replace_body(filepath, write_frontmatter(fm, new_body), log)
     log(f"  Upgraded publisher-html -> {src}")
     return "upgraded"
 
@@ -552,7 +552,11 @@ def _check(f, phase_fn, dry_run):
     """Run one phase's check on one paper and record the check time, unless
     this is a dry run or a request failed on the network."""
     _net["failed"] = False
-    result = phase_fn(f, dry_run=dry_run)
+    try:
+        result = phase_fn(f, dry_run=dry_run)
+    except NoteNotWritten as e:
+        log(f"  ERROR: {e}")
+        result = "failed"
     if not dry_run and not _net["failed"]:
         last_checked.record_checked(CHECK_SCOPE, f.name, log=log)
     return result

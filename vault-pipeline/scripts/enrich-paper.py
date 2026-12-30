@@ -191,7 +191,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field  # noqa: E402
-from safe_write import write_text as _write_note  # noqa: E402
+from safe_write import NoteNotWritten, write_text as _write_note  # noqa: E402
 
 
 # ── NCBI API ───────────────────────────────────────────────────────────────────
@@ -796,7 +796,11 @@ def main():
             log(f"Not found: {f}")
             counts["failed"] += 1
             continue
-        result = enrich_file(f, dry_run=args.dry_run, force=args.force)
+        try:
+            result = enrich_file(f, dry_run=args.dry_run, force=args.force)
+        except NoteNotWritten as e:
+            log(f"  ERROR: {e}")
+            result = "failed"
         counts[result] += 1
         if result == "failed":
             failed.append(f.name)

@@ -159,7 +159,7 @@ def write_frontmatter(fm, body):
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 # one_line also cleans the model's values in clean_llm_value below.
 from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
-from safe_write import write_text as _write_note  # noqa: E402
+from safe_write import NoteNotWritten, write_text as _write_note  # noqa: E402
 
 
 _DOI_RE = re.compile(r'^10\.\d{4,9}/\S+$')
@@ -362,7 +362,11 @@ def main():
             log(f"Not found: {f}")
             counts["failed"] += 1
             continue
-        result = enrich_file(f, dry_run=args.dry_run)
+        try:
+            result = enrich_file(f, dry_run=args.dry_run)
+        except NoteNotWritten as e:
+            log(f"  ERROR: {e}")
+            result = "failed"
         counts[result] += 1
 
     log(f"\n{'='*60}")

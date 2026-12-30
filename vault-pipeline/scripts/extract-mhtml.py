@@ -175,6 +175,7 @@ def upgrade_note(note, body, min_words, dry_run=False):
     """Write `body` into vault note `note` as publisher-html. Returns exit code."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from fulltext_tier import fulltext_tier
+    from safe_write import NoteNotWritten, replace_body
 
     text = note.read_text(encoding="utf-8")
     m = re.match(r'^---\n(.*?)\n---\n?(.*)$', text, re.DOTALL)
@@ -202,7 +203,12 @@ def upgrade_note(note, body, min_words, dry_run=False):
         return 0
     new_inner = _set_fm_field(fm_inner, "full_text", "true")
     new_inner = _set_fm_field(new_inner, "enrichment_status", "publisher-html")
-    note.write_text("---\n" + new_inner + "\n---\n\n" + body.strip() + "\n", encoding="utf-8")
+    try:
+        replace_body(note, "---\n" + new_inner + "\n---\n\n" + body.strip() + "\n",
+                     log=lambda line: print(line.strip(), file=sys.stderr))
+    except NoteNotWritten as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
     print(f"Upgraded {note.name} -> publisher-html ({words} words)", file=sys.stderr)
     return 0
 

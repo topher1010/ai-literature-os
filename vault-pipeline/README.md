@@ -57,7 +57,7 @@ One bad paper or one missing binary never stops the later steps. A step that fai
 
 ## Full-text ladder
 
-`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**:
+`fulltext_tier.py` is the single definition, used by intake, dedup and the upgraders. Text only ever moves **up**, and the old file is saved to `$NAV_DIR/replaced-notes/` before its body is replaced:
 
 | Tier | `enrichment_status` | Source |
 |---|---|---|
@@ -68,7 +68,7 @@ One bad paper or one missing binary never stops the later steps. A step that fai
 
 - **Europe PMC** is used for PMCID *discovery*: its link table sometimes knows a PMCID that PubMed's own record has not linked yet. The text is then fetched from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup. Do not query Europe PMC's `MED/<PMID>/fullTextXML`; that endpoint is keyed by PMCID and returns 404 for every PMID.
 - `upgrade-stubs.py` phase 1 upgrades `abstract-only` stubs, phase 2 replaces PDF text with longer PMC JATS, phase 3 re-checks `publisher-html` papers and replaces them with JATS whenever a real body appears (no length test: clean JATS can be shorter than verbose HTML).
-- `check-duplicates.py` keeps a copy from the highest tier present and moves another file to `$NAV_DIR/removed-duplicates/` only when nothing conflicts and at least 80% of its text is in the kept copy. So an abstract never replaces full text, and a supplement or reading notes that carry the article's DOI or PMID stay where they are. The rest is reported as `UNCERTAIN DUPLICATE`. It never deletes.
+- `check-duplicates.py` keeps a copy from the highest tier present and moves another file to `$NAV_DIR/removed-duplicates/` only when nothing conflicts and its text is in the kept copy (at least 80%, with at most 50 three-word runs missing). So an abstract never replaces full text, and a supplement or reading notes that carry the article's DOI or PMID stay where they are. The rest is reported as `UNCERTAIN DUPLICATE`. It never deletes.
 
 ## Intake details (`add-paper.py`)
 

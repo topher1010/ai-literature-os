@@ -117,6 +117,7 @@ Three layers of pull-based navigation. The vault is the data; this is how you fi
 | `_topic-other.md` | `cluster-vault-graph.py` | Papers with no embedding yet. Growth here is an embedding problem, not a clustering one. |
 | `paperqa-index/` | `paperqa-index.py` | PaperQA2's `.pkl` index. Tracks body-text sha256 and the PaperQA2 document key per file (`indexed-files.json`), so full-text upgrades trigger a re-index, frontmatter-only edits do not, and the text of deleted papers and older versions is removed. |
 | `removed-duplicates/` | `check-duplicates.py` | Copies the duplicate check took out of the vault. Move a file back to undo. |
+| `replaced-notes/` | `upgrade-stubs.py`, `upgrade-preprints.py`, `convert-vault.py`, `add-paper.py`, `extract-mhtml.py` | The version of a paper file from before its body was replaced. An earlier copy is never overwritten (`-2`, `-3`, ...). |
 | `health-reports/` | vault librarian | Dated health reports (the default `REPORT_DIR`). |
 
 ## The Pipeline Contract: hard rules
@@ -126,6 +127,7 @@ Anything that writes into the vault must obey these. Past violations caused embe
 1. **Paper markdown in `$VAULT_DIR` is primary content.** QMD embeds it. **Never write derived metadata into it as a recurring operation.**
 2. **Derived artifacts live in `$NAV_DIR`.** Topic clusters, index files, sidecars, caches, manifests. Outside the search stack's scan path; never embedded.
 3. **Any write to paper frontmatter is a deliberate re-embedding event.** It changes the file hash and triggers a QMD re-embed.
+   **The body belongs to the pipeline.** The nightly run can replace the text of a paper file with a better source, so users should keep their own notes in a separate file. A script that replaces a body must go through `replace_body()` in `safe_write.py`, which saves the old file to `$NAV_DIR/replaced-notes/` first and changes nothing if it cannot.
 4. **Sidecars are authoritative for volatile data.** `_related-papers.json` for neighbors, `_added-dates.json` for add dates, `_organism-facet.json` for organism. Never write these into frontmatter.
 5. **QMD `--collection` does not scope `embed` or `update`.** Upstream bug ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)). Cron ordering does the scoping. **Never combine `-f` (force) with `-c` (collection)**: the `-c` is dropped and `-f` wipes vectors globally.
 6. **Every QMD call that can embed goes through `qmd-openrouter.sh`.** A bare `qmd embed` uses QMD's small local model; the patched store then refuses to mix dimensions.
@@ -205,7 +207,7 @@ Per paper: resolve DOIs and URLs to PMIDs (anything unrecognized is skipped, bec
 For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` then runs:
 
 1. **Convert.** Docling extracts text and structure (pdftotext as fallback). A PDF whose DOI is already in the vault with full text is skipped; one that matches an abstract-only stub fills it in.
-2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` finds files that share a valid PMID, a valid DOI or a full title. It moves a file to `$NAV_DIR/removed-duplicates/` only when no detail conflicts (IDs, year, authors, title) and at least 80% of its text is in the copy that stays; nothing is deleted. If the kept copy has no PMID, it takes over the PMID and any missing citation fields. Everything else is reported as `UNCERTAIN DUPLICATE` and left in place. A run that would move more than 5 files and more than 5% of the vault moves nothing and exits 1 (`--allow-many` overrides).
+2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` finds files that share a valid PMID, a valid DOI or a full title. It moves a file to `$NAV_DIR/removed-duplicates/` only when no detail conflicts (IDs, year, authors, title) and its text is in the copy that stays (at least 80%, with at most 50 three-word runs missing); nothing is deleted. If the kept copy has no PMID, it takes over the PMID and any missing citation fields. Everything else is reported as `UNCERTAIN DUPLICATE` and left in place. A run that would move more than 5 files and more than 5% of the vault moves nothing and exits 1 (`--allow-many` overrides).
 3. **Enrich from PubMed.** `enrich-paper.py` searches by PMID, DOI, author and page, author and keywords, title, filename, then author alone. Every non-DOI match must share an author surname, and the PubMed title must appear in the body. Unenriched is better than falsely matched.
 4. **LLM fallback.** `enrich-llm.py` sends the first 60 lines of a `failed` paper to `claude -p` (Sonnet, zero tools) for title, authors, year, journal and DOI (up to 3 per night).
 5. **Dedup, pass 2.** Enrichment cleans the noisy Docling title, so a title match against an existing copy can now succeed.

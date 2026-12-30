@@ -1193,7 +1193,7 @@ def _is_abstract_only_stub(path):
 
 def _upgrade_stub_in_place(existing, body_md, status_label):
     """Replace an abstract-only stub's body with full text, preserving every other
-    frontmatter field. Returns 'upgraded' or 'skipped'."""
+    frontmatter field. Returns 'upgraded', 'skipped' or 'failed'."""
     existing_text = existing.read_text(encoding="utf-8")
     m = re.match(r'^---\n(.*?)\n---\n?(.*)$', existing_text, re.DOTALL)
     if not m:
@@ -1205,7 +1205,11 @@ def _upgrade_stub_in_place(existing, body_md, status_label):
         return "skipped"
     new_inner = _set_fm_field(fm_inner, "full_text", "true")
     new_inner = _set_fm_field(new_inner, "enrichment_status", status_label)
-    _write_note(existing, "---\n" + new_inner + "\n---\n\n" + body_md.strip() + "\n")
+    try:
+        _replace_body(existing, "---\n" + new_inner + "\n---\n\n" + body_md.strip() + "\n", log)
+    except NoteNotWritten as e:
+        log(f"  ERROR: {e}")
+        return "failed"
     return "upgraded"
 
 
@@ -1283,7 +1287,11 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
             return "upgraded"
         new_inner = _set_fm_field(fm_inner, "full_text", "true")
         new_inner = _set_fm_field(new_inner, "enrichment_status", "publisher-html")
-        _write_note(existing, "---\n" + new_inner + "\n---\n\n" + md + "\n")
+        try:
+            _replace_body(existing, "---\n" + new_inner + "\n---\n\n" + md + "\n", log)
+        except NoteNotWritten as e:
+            log(f"  ERROR: {e}")
+            return "failed"
         log(f"  Upgraded {existing.name} -> publisher-html ({reason})")
         return "upgraded"
 
@@ -1355,7 +1363,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
-from safe_write import write_text as _write_note  # noqa: E402
+from safe_write import NoteNotWritten, replace_body as _replace_body  # noqa: E402
 
 
 # ── File generation ────────────────────────────────────────────────────────────
