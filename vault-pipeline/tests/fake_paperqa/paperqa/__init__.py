@@ -7,7 +7,8 @@ Follows paperqa/docs.py in paper-qa 2026.2.16:
   adds the key to deleted_dockeys;
 - searches skip every key in deleted_dockeys, even if it was added again.
 
-A paper containing UNINDEXABLE fails to index. Each document that would be
+A paper containing UNINDEXABLE fails to index, and so does everything after the
+first $FAKE_PQA_FAIL_AFTER documents (an outage part-way). Each document that would be
 embedded (billed) is appended to $FAKE_PQA_LOG.
 """
 import hashlib
@@ -41,7 +42,7 @@ class Docs:
             dockey = hashlib.md5(data).hexdigest()
         if dockey in self.docs:
             return None
-        if b"UNINDEXABLE" in data:
+        if b"UNINDEXABLE" in data or len(self.docs) >= int(os.environ.get("FAKE_PQA_FAIL_AFTER", 10**6)):
             raise RuntimeError("402 insufficient credits (simulated)")
         if os.environ.get("FAKE_PQA_LOG"):
             with open(os.environ["FAKE_PQA_LOG"], "a") as f:

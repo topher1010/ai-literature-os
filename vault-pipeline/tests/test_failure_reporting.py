@@ -76,6 +76,15 @@ class SyncExitCode(SandboxCase):
                 skipped = {"qmd-openrouter.sh embed"} if step == "qmd update" else set()
                 self.assertEqual(set(STEPS) - ran, skipped)
 
+    def test_a_failed_qmd_storage_check_is_reported(self):
+        db = sqlite3.connect(self.env["QMD_INDEX"])
+        db.execute("DROP TABLE vectors_vec_rowids")
+        db.close()
+        r, log, ran = self.sync()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ERROR: step 'QMD storage check' failed", log)
+        self.assertEqual(ran, set(STEPS))
+
 
 class IndexerExitCode(SandboxCase):
     def test_exits_1_when_a_paper_fails_and_keeps_the_others(self):

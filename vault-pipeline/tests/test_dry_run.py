@@ -13,8 +13,9 @@ from sandbox import SCRIPTS, SandboxCase
 
 class SyncDryRun(SandboxCase):
     def test_sync_dry_run_reports_a_duplicate_and_keeps_it(self):
-        self.note("Good.md", pmid=1, doi="10.1/a", enrichment_status="pmcid", full_text="true")
-        self.note("Copy.md", "My own notes.", pmid=1, doi="10.1/a", full_text="false")
+        text = " ".join(f"word{i}" for i in range(60))
+        self.note("Good.md", text + " and more", pmid=1, enrichment_status="pmcid", full_text="true")
+        self.note("Copy.md", text, pmid=1, full_text="false")
         before = self.snapshot()
         r = self.run_script(SCRIPTS / "sync-vault.sh", "--dry-run")
         self.assertEqual(self.snapshot(), before)
@@ -80,6 +81,30 @@ class EnrichPaper(SandboxCase):
         # Control: when PubMed does answer, a no-match is still recorded.
         self.enrich("--all", answer=self.NO_RESULTS)
         self.assertIn("enrichment_status: failed", self.paper.read_text())
+
+    def test_a_refused_or_empty_reply_is_not_a_no_match(self):
+        before = self.snapshot()
+        for answer in (b"", *(HTTPError("u", code, "Refused", {}, None) for code in (400, 403, 408))):
+            with self.subTest(answer):
+                out = self.enrich("--all", answer=answer)
+                self.assertEqual(self.snapshot(), before)
+                self.assertIn("1 paper(s) could not be checked", out)
+
+    def test_an_unreadable_note_does_not_stop_the_others(self):
+        bad = self.vault / "Aaa.md"
+        bad.write_bytes(b"---\ntitle: Mu\xf1oz\n---\nText.\n")
+        (self.vault / "Dead.md").symlink_to("nowhere.md")
+        out = self.enrich("--all", answer=self.NO_RESULTS)
+        self.assertIn("ERROR: cannot read Aaa.md", out)
+        self.assertIn("ERROR: cannot read Dead.md", out)
+        self.assertIn("enrichment_status: failed", self.paper.read_text())
+
+    def test_a_failed_write_leaves_the_note_whole(self):
+        before = self.snapshot()
+        with mock.patch("os.fsync", side_effect=OSError(28, "No space left on device")), \
+                self.assertRaises(OSError):
+            self.enrich("--all", answer=self.NO_RESULTS)
+        self.assertEqual(self.snapshot(), before)
 
 
 if __name__ == "__main__":

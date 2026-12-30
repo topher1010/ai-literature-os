@@ -119,6 +119,43 @@ class PaperQAIndex(SandboxCase):
         self.assertIn("ERROR: 2 of 2 indexed papers are not in", out)
         self.assertEqual(self.snapshot(self.nav), before)
 
+    def test_losing_more_than_half_of_a_large_index_is_refused(self):
+        for i in range(98):
+            self.note(f"P{i}.md", f"text {i}", title=f"P{i}")
+        self.index()   # 100 papers
+        before = self.snapshot(self.nav)
+        for i in range(51):
+            (self.vault / f"P{i}.md").unlink()
+        out = self.index(rc=1)
+        self.assertIn("ERROR: 51 of 100 indexed papers are not in", out)
+        self.assertEqual(self.snapshot(self.nav), before)
+        self.note("P0.md", "text 0", title="P0")   # exactly half is allowed
+        self.index()
+        self.assertEqual(len(json.loads(self.sidecar.read_text())), 50)
+
+    def test_an_unreadable_paper_does_not_stop_or_rebill_the_others(self):
+        (self.vault / "Latin1.md").write_bytes(b"---\ntitle: Mu\xf1oz\n---\nText.\n")
+        (self.vault / "Dead.md").symlink_to("nowhere.md")
+        out = self.index(rc=1)
+        self.assertIn("ERROR: 2 of 4 paper(s) could not be indexed", out)
+        self.assertEqual(sorted(self.embedded), ["Keep.md", "Old.md"])
+        self.index(rc=1)
+        self.assertEqual(self.embedded, [])
+
+    def test_a_rebuild_cut_short_keeps_the_previous_index(self):
+        self.index()
+        good = self.snapshot(self.pkl.parent)
+        backup = {f"{name}.bak": data for name, data in good.items()}
+        self.env["FAKE_PQA_FAIL_AFTER"] = "1"
+        for _ in range(2):   # a second failure must not replace the backup
+            out = self.index("--rebuild", rc=1)
+            self.assertIn("the rebuild is incomplete (1 of 2 papers)", out)
+            self.assertLessEqual(backup.items(), self.snapshot(self.pkl.parent).items())
+        del self.env["FAKE_PQA_FAIL_AFTER"]
+        self.index()   # fills the gap, so the backup is no longer needed
+        self.assertEqual((self.hits("OLDCLAIM"), self.hits("KEPTCLAIM")), (1, 1))
+        self.assertEqual(sorted(self.snapshot(self.pkl.parent)), ["docs.pkl", "indexed-files.json"])
+
 
 @unittest.skipIf(np is None, "needs numpy")
 class NeighborFile(SandboxCase):
