@@ -85,10 +85,10 @@ No keys, network, database or packages to install. The digest needs Node 24; the
 ```bash
 (cd research-digest/pipeline && npm test)              # 155 tests
 (cd research-digest/frontend && npm test)              # 95 tests
-python3 -m unittest discover -s vault-pipeline/tests   # 55 tests; two need numpy or beautifulsoup4, else skipped
+python3 -m unittest discover -s vault-pipeline/tests   # 61 tests
 ```
 
-The Python tests run the real scripts on a made-up vault in a temporary folder. They cover dry runs, the duplicate check, safe writes and saved copies, failure reporting and the PaperQA2 index, not the whole pipeline.
+The Python tests run the real scripts on a made-up vault in a temporary folder. They cover dry runs, the duplicate check, safe writes and saved copies, failure reporting and the PaperQA2 index, not the whole pipeline. Without PyYAML, numpy or beautifulsoup4, the tests that need them are skipped and say so.
 
 On a fresh clone the pipeline tests warn that `topics.json` and the prompt files are missing and use the shipped examples. That is expected.
 

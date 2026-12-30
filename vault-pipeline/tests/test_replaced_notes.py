@@ -42,6 +42,7 @@ class ReplacedNotes(SandboxCase):
             self.assertEqual((self.saved / note.name).read_text(), "an earlier copy")
             self.assertIn(f"saved to {copy}", out)
 
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML")
     def test_upgrade_stubs(self):
         notes = [self.paper("Abstract.md", pmid=1, enrichment_status="abstract-only", full_text="false"),
                  self.paper("Pdf.md", pmid=2, pmcid="PMC2", enrichment_status="pubmed", full_text="true"),
@@ -50,6 +51,7 @@ class ReplacedNotes(SandboxCase):
             "upgrade-stubs.py", "--all", RATE_LIMIT_DELAY=0, fetch_pmc_text=lambda pmcid: NEW,
             fetch_best_jats=lambda pmid, known_pmcid=None: (NEW, "pmcid", f"PMC{pmid}"))[0], *notes)
 
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML")
     def test_upgrade_preprints(self):
         note = self.paper(pmid=1, title="A paper", authors="[Jane Smith]", status="preprint",
                           enrichment_status="biorxiv", full_text="true")
@@ -98,6 +100,7 @@ class ReplacedNotes(SandboxCase):
         self.check(lambda: self.run_inside("extract-mhtml.py", "page.mhtml", "--into", note,
                                            extract=lambda path: NEW)[0], note)
 
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML")
     def test_a_metadata_change_alone_saves_no_copy(self):
         note = self.paper(pmid=1, title="A paper", authors="[Jane Smith]", status="preprint",
                           enrichment_status="biorxiv", full_text="true")
