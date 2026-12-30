@@ -80,6 +80,93 @@ class Converter(unittest.TestCase):
         self.assertIn("Here a/(b^2) holds.", md)
         self.assertNotIn("documentclass", md)
 
+    def test_a_reference_number_never_joins_a_word_or_a_value(self):
+        def cite(*numbers):
+            return "".join(f'<xref ref-type="bibr" rid="r">{n}</xref>' for n in numbers)
+
+        for source, text in {
+                # Not marked as raised in the source (BMJ, Gut): only the xref says it is a reference.
+                f"an error of 0.05.{cite(36)} The": "an error of 0.05.[36] The",
+                f"published in 2008{cite(28)} and": "published in 2008[28] and",
+                f"through TLR3{cite(106)}, GLP-1{cite(43)}": "through TLR3[106], GLP-1[43]",
+                f"\u22643.0.{cite('25 26')} Levels": "\u22643.0.[25, 26] Levels",
+                f"seen{cite(1, 2)} and{cite(4)}\u2013{cite(7)} here": "seen[1,2] and[4\u20137] here",
+                f"in 12 mice{cite('<sup>9</sup>')}": "in 12 mice[9]",
+                f"mice<sup>{cite(9)},{cite(10)}</sup>": "mice[9,10]",
+                # The brackets of the paper are enough, unless the number stands against a word.
+                f"shown ({cite(3)}, {cite(4)}) and [{cite(5)}\u2013{cite(8)}]": "shown (3, 4) and [5\u20138]",
+                f"(TLR3{cite(6)})": "(TLR3[6])",
+                f"by {cite('Smith et al., 2020')} ({cite('2021')})": "by Smith et al., 2020 (2021)",
+                # Raised numbers that the source does not call a reference.
+                "in 2008<sup>28</sup>, mice<sup>12,13</sup>": "in 2008^28, mice^(12,13)",
+                '23.5<xref ref-type="table-fn" rid="t">1</xref>': "23.5^1"}.items():
+            with self.subTest(text):
+                self.assertTrue(convert(f"<p>{source}</p>").endswith("\n\n" + text), convert(f"<p>{source}</p>"))
+
+    def test_powers_isotopes_charges_and_formulas(self):
+        for source, text in {
+                "10<sup>\u221213.5</sup>, 10<sup>3.2</sup>, 10<sup>5</sup> cells": "10^\u221213.5, 10^3.2, 10^5 cells",
+                "2<sup>\u2212\u0394\u0394Ct</sup>, (a+b)<sup>2</sup>": "2^(\u2212\u0394\u0394Ct), (a+b)^2",
+                "kg m<sup>2</sup> s<sup>\u22121</sup>": "kg m^2 s^\u22121",
+                "[<sup>13</sup>C]glucose, 2D <sup>1</sup>H,<sup>15</sup>N": "[^13C]glucose, 2D ^1H,^15N",
+                "Ca<sup>2+</sup>, CD4<sup>+</sup>, SO<sub>4</sub><sup>2\u2212</sup>": "Ca2+, CD4+, SO4^2\u2212",
+                "H<sub>2</sub>O, x<sub>i+1</sub>, log<sub>2</sub>5": "H2O, x_(i+1), log2 5",
+                "20<sup>th</sup> at 37<sup>o</sup>C, Kit<sup>\u2212/\u2212</sup>": "20th at 37\u00b0C, Kit^(\u2212/\u2212)",
+        }.items():
+            with self.subTest(text):
+                self.assertTrue(convert(f"<p>{source}</p>").endswith("\n\n" + text), convert(f"<p>{source}</p>"))
+
+    def test_an_equation_keeps_its_meaning(self):
+        a, b, c, x = (f"<mml:mi>{n}</mml:mi>" for n in "abcx")
+        one, two, three = (f"<mml:mn>{n}</mml:mn>" for n in (1, 2, 3))
+        plus, minus, comma = (f"<mml:mo>{o}</mml:mo>" for o in "+-,")
+
+        def el(tag, *inner, attr=""):
+            return f"<mml:{tag} {attr}>{''.join(inner)}</mml:{tag}>"
+
+        row = lambda *inner: el("mrow", *inner)
+        matrix = el("mtable", el("mtr", el("mtd", a), el("mtd", b)), el("mtr", el("mtd", c), el("mtd", x)))
+        for source, text in {
+                two + el("mfenced", row(a, plus, b)) + minus + c + x: "2(a+b)-c x",
+                el("msup", el("mfenced", row(one, plus, x)), two): "(1+x)^2",
+                el("msup", row(one, plus, x), two): "(1+x)^2",
+                el("mfenced", a, b, attr='open="[" close="]"'): "[a, b]",
+                el("mroot", x, three): "root(3, x)",
+                el("msqrt", x, plus, one): "sqrt(x+1)",
+                el("mfrac", one, row(x, plus, one)) + a: "(1/(x+1)) a",
+                el("msup", el("mfrac", a, b), two): "(a/b)^2",
+                a + "<mml:mo>/</mml:mo>" + el("mfrac", b, c): "a/(b/c)",
+                el("mfrac", a, b, attr='linethickness="0"'): "binom(a, b)",
+                el("msub", a, two) + el("mfenced", x): "a_2(x)",
+                el("msub", x, row(a, plus, one)): "x_(a+1)",
+                el("mover", x, "<mml:mo>\u00af</mml:mo>") + a: "bar(x) a",
+                el("munderover", "<mml:mo>\u2211</mml:mo>", row(a, "<mml:mo>=</mml:mo>", one), b) + x: "\u2211_(a=1)^b x",
+                el("mfenced", el("mn", "121") + comma + el("mn", "121")): "(121, 121)",
+                "<mml:mo>[</mml:mo>" + matrix + "<mml:mo>]</mml:mo>": "[a, b; c, x]"}.items():
+            with self.subTest(text):
+                md = convert(f"<p>Here <inline-formula><mml:math>{source}</mml:math></inline-formula></p>")
+                self.assertTrue(md.endswith("Here " + text), md)
+
+    def test_an_equation_without_a_safe_form_leaves_a_visible_line(self):
+        x = "<mml:mi>x</mml:mi>"
+        unsafe = f"<mml:math><mml:mover>{x}<mml:mtext>def</mml:mtext></mml:mover></mml:math>"
+        for source, text in ((unsafe, "[equation left out: it cannot be written in one line."),
+                             (f"<alternatives><tex-math>$x^{{def}}$</tex-math>{unsafe}</alternatives>", "x^{def}"),
+                             ("<graphic/>", "[equation left out: it is an image in the source.")):
+            self.assertIn(text, convert(f"<p>Text.</p><disp-formula>{source}</disp-formula>"))
+
+    def test_sections_at_the_end_are_kept_or_named(self):
+        back = ("<back><ack><p>Thanks.</p></ack><notes><title>Data availability</title><p>In a public archive.</p></notes>"
+                "<notes><sec><title>Characteristics of studies</title><p>Trial one, 30 people.</p></sec>"
+                "<sec><title>Data and analyses</title><p>{}</p></sec></notes>"
+                "<sec><title>Author contributions</title><p>A wrote it.</p></sec></back>")
+        md = convert("<p>Text.</p>", after=back.format("Risk ratio 0.8."))
+        self.assertIn("## Data availability\n\nIn a public archive.\n\n## Characteristics of studies\n\nTrial one", md)
+        self.assertTrue(md.endswith("## Data and analyses\n\nRisk ratio 0.8.\n\n"
+                                    "[Left out from the end of the paper: Acknowledgements; Author contributions.]"), md)
+        self.assertIn("[Data and analyses left out: 10,504 words. See the original paper.]",
+                      convert("<p>Text.</p>", after=back.format("word " * 10_500)))
+
     def test_lists_boxes_and_appendix(self):
         md = convert("<p>Aims:<list><list-item><p>one</p><list><list-item><p>inner</p></list-item></list></list-item>"
                      "<list-item><p>two</p></list-item></list>as said.</p>"
