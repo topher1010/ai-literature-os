@@ -241,7 +241,7 @@ def _math(el):
         inside = [_math(c) for c in children]
         # Some publishers put a whole formula in here, with its own operators.
         if len(inside) == 1 or any(_tag(c) == "mo" for c in children):
-            inside = [(t[1:-1], k) if k == "table" else (t, k) for t, k in inside]
+            inside = [(t[1:-1], "row") if k == "table" else (t, k) for t, k in inside]
             return _row([(el.get("open", "("), "op"), *inside, (el.get("close", ")"), "op")]), "row"
         inside = [t for t, _ in inside]
         marks = re.sub(r"\s", "", el.get("separators", ",")) or ""
@@ -267,7 +267,7 @@ def _math(el):
     if tag == "mroot" and len(parts) == 2:
         return f"root({parts[1][0]}, {parts[0][0]})", "name"
     if tag in ("mover", "munder") and len(parts) == 2 and parts[1][0] in _ACCENTS:
-        return f"{_ACCENTS[parts[1][0]]}({parts[0][0]})", "name"
+        return f"{'under' if tag == 'munder' else ''}{_ACCENTS[parts[1][0]]}({parts[0][0]})", "name"
     limits = parts and (parts[0][0].strip() in _BIG | _ARROWS or re.fullmatch(r"(?:arg\s*)?(?:lim|max|min|sup|inf|limsup|liminf)", parts[0][0].strip()))
     if tag == "mover" and not limits or tag in ("munder", "munderover") and not limits:
         raise _Unsafe
@@ -287,7 +287,7 @@ def _math(el):
                 whole = _group(script)
                 half = whole == script and any(script.count(a) != script.count(b) for a, b in ("()", "[]", "{}"))
                 text += mark + (script if simple or half else whole if whole[:1] == "(" and whole[-1:] == ")" else f"({script})")
-        return text, "op" if kind == "op" and not re.search(r"\w", base) and base.strip() not in _BIG and base[:1] not in ")]}|" else "name"
+        return text, "op" if kind == "op" and not re.search(r"\w", base) and base.strip() not in _BIG | set("\u2202\u2207") and base[:1] not in ")]}|" else "name"
     raise _Unsafe
 
 

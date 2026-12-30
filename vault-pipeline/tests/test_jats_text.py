@@ -142,6 +142,10 @@ class Converter(unittest.TestCase):
                 el("mover", x, "<mml:mo>\u00af</mml:mo>") + a: "bar(x) a",
                 el("munderover", "<mml:mo>\u2211</mml:mo>", row(a, "<mml:mo>=</mml:mo>", one), b) + x: "\u2211_(a=1)^b x",
                 el("mfenced", el("mn", "121") + comma + el("mn", "121")): "(121, 121)",
+                el("mfenced", matrix): "(a, b; c, x)",
+                el("mfenced", matrix, attr='open="{" close=""'): "{a, b; c, x",
+                el("munder", x, "<mml:mo>_</mml:mo>") + a: "underbar(x) a",
+                el("msub", "<mml:mo>\u2202</mml:mo>", a) + b: "\u2202_a b",
                 "<mml:mo>[</mml:mo>" + matrix + "<mml:mo>]</mml:mo>": "[a, b; c, x]"}.items():
             with self.subTest(text):
                 md = convert(f"<p>Here <inline-formula><mml:math>{source}</mml:math></inline-formula></p>")
