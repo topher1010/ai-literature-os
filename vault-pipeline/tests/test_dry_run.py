@@ -1,10 +1,7 @@
 """Dry runs change nothing, and an outage is not a "not found"."""
-import importlib.util
 import io
 import os
-import sys
 import unittest
-from contextlib import redirect_stdout
 from unittest import mock
 from urllib.error import HTTPError, URLError
 
@@ -41,22 +38,12 @@ class EnrichPaper(SandboxCase):
             year=2021, enrichment_status="user-supplied-xml", full_text="true")
 
     def enrich(self, *args, answer):
-        with mock.patch.dict(os.environ, self.env, clear=True), \
-                mock.patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
-            spec = importlib.util.spec_from_file_location("enrich_paper", SCRIPTS / "enrich-paper.py")
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+        def urlopen(url, timeout=None):
+            if isinstance(answer, Exception):
+                raise answer
+            return io.BytesIO(answer)
 
-            def urlopen(url, timeout=None):
-                if isinstance(answer, Exception):
-                    raise answer
-                return io.BytesIO(answer)
-
-            out = io.StringIO()
-            with mock.patch.object(mod, "urlopen", urlopen), mock.patch.object(mod, "RATE_LIMIT_DELAY", 0), \
-                    mock.patch.object(sys, "argv", ["enrich-paper.py", *args]), redirect_stdout(out):
-                mod.main()
-            return out.getvalue()
+        return self.run_inside("enrich-paper.py", *args, urlopen=urlopen, RATE_LIMIT_DELAY=0)[0]
 
     def test_dry_run_does_not_mark_an_unmatched_paper_failed(self):
         before = self.snapshot()
@@ -97,6 +84,16 @@ class EnrichPaper(SandboxCase):
         out = self.enrich("--all", answer=self.NO_RESULTS)
         self.assertIn("ERROR: cannot read Aaa.md", out)
         self.assertIn("ERROR: cannot read Dead.md", out)
+        self.assertIn("enrichment_status: failed", self.paper.read_text())
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anything")
+    def test_a_read_only_note_is_left_alone_and_does_not_stop_the_others(self):
+        locked = self.note("Aaa.md", title="Another paper that this test made up", authors="[Bo Li]", year=2020)
+        locked.chmod(0o444)
+        before = locked.read_bytes()
+        out = self.enrich("--all", answer=self.NO_RESULTS)
+        self.assertEqual(locked.read_bytes(), before)
+        self.assertIn("ERROR: Aaa.md is read-only", out)
         self.assertIn("enrichment_status: failed", self.paper.read_text())
 
     def test_a_failed_write_leaves_the_note_whole(self):

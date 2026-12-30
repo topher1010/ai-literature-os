@@ -1,12 +1,16 @@
 """Shared test scaffolding: every test runs the real scripts against a made-up
 vault in a temporary folder, with an empty environment, no keys and no network
 (a dead proxy, and stubs where a script would call out)."""
+import importlib.util
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 AGENTS = SCRIPTS.parent.parent / "claude-code-agents"
@@ -44,6 +48,24 @@ class SandboxCase(unittest.TestCase):
             cmd.insert(0, sys.executable)
         return subprocess.run(cmd, env={**self.env, **env}, cwd=self.root, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=60)
+
+    def run_inside(self, script, *args, **replace):
+        """Run a script's main() in this process with some of its functions
+        replaced, so that network answers can be scripted. Returns its output
+        and exit code."""
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(sys, "path", [str(SCRIPTS), *sys.path]), \
+                mock.patch.object(sys, "argv", [script, *map(str, args)]):
+            spec = importlib.util.spec_from_file_location(script.split(".")[0].replace("-", "_"), SCRIPTS / script)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            out, code = io.StringIO(), 0
+            with mock.patch.multiple(mod, **replace), redirect_stdout(out), redirect_stderr(out):
+                try:
+                    code = mod.main()
+                except SystemExit as e:
+                    code = e.code
+        return out.getvalue(), code or 0
 
     def note(self, name, body="Some body text.", **fields):
         lines = [f"{k}: {v}" for k, v in fields.items()]

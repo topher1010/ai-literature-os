@@ -132,6 +132,22 @@ class CheckDuplicates(SandboxCase):
         self.assert_left_in_place("different DOIs", "B.md is also in an uncertain group",
                                   "the files listed were not moved")
 
+    def test_a_copy_with_a_few_notes_added_is_not_moved(self):
+        for name, paper, notes in (("long paper", 5000, 1200), ("abstract", 250, 60)):
+            with self.subTest(name):
+                self.note("Clean.md", prose("same", 5000), pmid=1, integrated="2026-01-01", full_text="true")
+                self.note("Annotated.md", prose("same", paper) + " " + prose("thought", notes), pmid=1)
+                self.assert_left_in_place(f"about {notes} words of Annotated.md are not in Clean.md",
+                                          "your own notes")
+
+    def test_a_copy_that_was_kept_is_not_moved_in_the_same_run(self):
+        self.note("A.md", prose("same"), pmid=1)
+        self.note("B.md", prose("same"), pmid=1, doi="10.1000/a")
+        self.note("C.md", prose("same"), doi="10.1000/a", enrichment_status="pmcid", full_text="true")
+        r = self.resolve()
+        self.assertEqual(sorted(self.snapshot()), ["B.md", "C.md"])
+        self.assertIn("B.md is the copy kept for another file in this run", r.stdout)
+
     # ── certain duplicates ──────────────────────────────────────────────────
 
     def test_certain_duplicates_are_moved_and_recoverable(self):
