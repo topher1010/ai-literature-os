@@ -78,6 +78,35 @@ class IntegratePaper(SandboxCase):
                 self.assertRegex(fm["integrated"], r"^\d{4}-\d\d-\d\d$")
                 self.assertNotIn("old", head)
 
+    def test_findings_that_are_not_from_the_paper_are_saved_first(self):
+        saved = self.nav / "replaced-notes"
+        for i, (fields, copied) in enumerate((
+                ("key_findings:\n  - My own reading of figure 2.", True),
+                ("key_findings: One line of mine.", True),
+                ("key_findings:\n  - The text.\n  - My own reading.", True),
+                ("key_findings:\n  - The text.\n  # ask Bo about this\n  - The text.", True),
+                ("key_findings:\n  - The text.", False),   # taken from the abstract at intake
+                ("key_findings: []", False), ("journal: J Test", False))):
+            with self.subTest(fields):
+                note = self.write(f"P{i}.md", fields)
+                before = note.read_bytes()
+                self.integrate("--dry-run", note)
+                self.assertFalse((saved / note.name).exists())
+                out = self.integrate(note)
+                self.assertEqual(self.read(note)[0]["key_findings"], ["In mice, X raised Y."])
+                self.assertEqual((saved / note.name).exists(), copied, out)
+                if copied:
+                    self.assertEqual((saved / note.name).read_bytes(), before)
+                    self.assertIn(f"saved to {saved / note.name}", out)
+
+    def test_without_a_copy_the_users_findings_stay(self):
+        (self.nav / "replaced-notes").write_text("a file where the folder should be")
+        note = self.write("P.md", "key_findings:\n  - My own reading of figure 2.")
+        before = note.read_bytes()
+        out = self.integrate(note)
+        self.assertEqual(note.read_bytes(), before)
+        self.assertIn("ERROR: P.md left alone: no copy of P.md could be saved", out)
+
     def test_a_note_with_broken_frontmatter_is_left_alone_and_reported(self):
         bad = {
             "A1.md": "tags: [r01]\n  - stray",
