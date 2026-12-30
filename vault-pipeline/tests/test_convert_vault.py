@@ -121,6 +121,25 @@ class ConvertVault(SandboxCase):
         self.assertEqual(self.names(), ["first.md", "second.md"])
         self.assertIn("Text of the second", (self.vault / "second.md").read_text())
 
+    def test_a_pdf_with_almost_no_text_never_fills_a_paper(self):
+        """A scan (Docling: empty file, exit code 0) and a short supplement."""
+        first_page = f"{TITLE}\n{', '.join(AUTHORS)}\ndoi 10.1000/a\n{ABSTRACT}\n"
+        for docling_says, pdf in (("", ""), ("", first_page), ("Table S1. Six words of text.", first_page)):
+            for name in ("scan_pdf", "Paper_pdf"):   # found by its DOI, or by the note's name
+                with self.subTest(docling_says, pdf=bool(pdf), name=name):
+                    self.executable(self.bin / "docling", f'#!/bin/sh\nprintf "%s" "{docling_says}" > "$2/x.md"\n')
+                    note = self.paper(body="A short abstract.", title='""', authors="[]") if not pdf else self.paper()
+                    before = note.read_bytes()
+                    out = self.convert(code=1, **{name: pdf})
+                    self.assertEqual(note.read_bytes(), before, out)
+                    self.assertEqual(self.names(), ["Paper.md"])
+                    self.assertIn("ERROR", out)
+                    if docling_says:   # it is not converted again every night
+                        self.assertIn("still has too little text", self.convert())
+                    (self.nav / "_manifest.json").unlink()
+                    for p in self.sources.iterdir():
+                        p.unlink()
+
     def test_a_file_that_cannot_be_converted_gives_an_error(self):
         out = self.convert(code=1, empty_pdf="", good_pdf=f"One\n{BODY}")
         self.assertIn("ERROR: could not convert empty.pdf", out)

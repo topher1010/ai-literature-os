@@ -143,8 +143,9 @@ def convert_pdf_with_docling(source_path, output_path):
             log(f"  Docling error: {result.stderr[:500]}")
             return False
         candidates = list(Path(temp_dir).rglob("*.md"))
-        if not candidates:
-            log("  No markdown output found from Docling")
+        if not candidates or not candidates[0].read_text(encoding="utf-8", errors="replace").strip():
+            # A scan without OCR gives an empty file and exit code 0.
+            log("  No text in the Docling output")
             return False
         shutil.move(str(candidates[0]), str(output_path))
         return True
@@ -360,6 +361,11 @@ def upgrade_stub_with_pdf(stub_path, pdf_path):
                 fm_block, count=1, flags=re.MULTILINE,
             )
 
+        old_count = len(existing[fm_match.end():].split())
+        if word_count < MIN_WORD_COUNT or word_count <= old_count:
+            log(f"  ERROR: {Path(pdf_path).name} gave only {word_count} words, so {stub_path.name} "
+                f"({old_count} words) was not replaced. Is it a scan, or a supplement?")
+            return False, method, "too short"
         if not keeps_content(existing[fm_match.end():], new_body, stub_path.name, log):
             return False, method, quality
         _replace_body(stub_path, fm_block + "\n" + new_body, log)
@@ -423,6 +429,9 @@ def convert_source(key, source_path, keys, manifest, owners, vault_dois, dry_run
         if not note or (note["has_full_text"] and entry.get("confirmed")):
             log(f"  Skipping (duplicate of {dup_of or '?'}): {source_path.name}")
             return "skipped"
+    elif entry.get("too_short_for") and entry.get("file_size_bytes") == source_path.stat().st_size:
+        log(f"  WARNING: {source_path.name} still has too little text to fill {entry['too_short_for']}; not used")
+        return "skipped"
     elif entry and Path(entry.get("output_path", "")).is_file():
         return "skipped"
 
@@ -531,9 +540,11 @@ def fill_note(note, text, source_path, record, manifest, key, dry_run, doi=""):
         ok, method, quality = upgrade_stub_with_pdf(path, source_path)
     except NoteNotWritten as e:
         log(f"  ERROR: {e}")
-        ok = False
+        ok, quality = False, ""
     if not ok:
         log(f"  ERROR: {path.name} was not filled from {source_path.name}")
+        if quality == "too short":   # remembered, or it would be converted again every night
+            manifest[key] = {**record, "too_short_for": path.name, "file_size_bytes": source_path.stat().st_size}
         return "failed"
     note["has_full_text"] = True
     manifest[key] = {
