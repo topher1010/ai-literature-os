@@ -124,7 +124,7 @@ def report_left_alone(log):
 # ── Whose words are these? ────────────────────────────────────────────────────
 
 # Written by the converter, never by a source.
-_GENERATED = re.compile(r"^#{1,6} (?:Abstract|Main text|Figures and tables)$|^\[.*left out.*\]$")
+_GENERATED = re.compile(r"^#{1,6} (?:Abstract|Main text|Figures and tables)$|^\[.*left out.*\]$|^\[Left out from the end of the paper: .*\]$")
 # What people write in a note and a paper does not contain.
 _MARKUP = re.compile(r"\[\[|\]\]|==|~~|%%|`|\]\(|<!--|^\s*>|^\s*(?:[-*+]|\d+\.)\s+\[.?\]|(?:^|\s)#[^\W\d]|\*\*|\*\S|(?:^|\s)_\S")
 # Brackets and marks that one version of the converter writes and another does not.

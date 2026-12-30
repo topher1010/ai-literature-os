@@ -123,6 +123,15 @@ class Refetch(SandboxCase):
         self.assertEqual(code, 0, out)
         self.assertIn("no full text: 1", out)
 
+    def test_the_converters_own_last_line_is_not_taken_for_the_users(self):
+        for extra, kept in (("", False), ("\n\nMy remark.", True)):
+            with self.subTest(kept=kept):
+                self.old(1, extra="\n\n[Left out from the end of the paper: Figures and Tables; Funding.]" + extra)
+                out, code = self.run_it("--again", "P1.md")
+                self.assertEqual(code, 0, out)
+                self.assertEqual("KEPT the text of P1.md" in out, kept, out)
+                self.assertEqual("**Figure 1** Legend 1." in (self.vault / "P1.md").read_text(), not kept)
+
     def test_a_note_changed_during_the_run_is_left_alone_and_done_next_time(self):
         """The vault is read at the start; the user writes in P2 while P1 is fetched."""
         for name, args, change in (
