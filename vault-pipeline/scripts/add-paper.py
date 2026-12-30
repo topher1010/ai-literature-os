@@ -258,8 +258,9 @@ RETRY_WAITS = (2, 6)          # seconds before the 2nd and 3rd attempt
 def http_get_retry(url, timeout=30, label="HTTP", track=False):
     """GET with retry and backoff. Returns decoded text, or None.
 
-    Retries timeouts, dropped connections, 429 and 5xx. A 4xx (404 = the server
-    answered "not here") returns None at once and is not a failure. A read
+    Retries timeouts, dropped connections, 5xx, and a server that is busy or
+    blocks us (401, 403, 407, 408, 429). Any other 4xx (404 = the server answered
+    "not here") returns None at once and is not a failure. A read
     timeout raises a bare TimeoutError, not URLError, so catch OSError (parent
     of both) plus HTTPException (IncompleteRead and friends). With track=True a
     final failure is recorded in LOOKUP_FAILURES."""
@@ -270,7 +271,7 @@ def http_get_retry(url, timeout=30, label="HTTP", track=False):
             with urlopen(url, timeout=timeout) as r:
                 return r.read().decode("utf-8", errors="replace")
         except HTTPError as e:
-            if e.code != 429 and e.code < 500:
+            if e.code < 500 and e.code not in (401, 403, 407, 408, 429):
                 log(f"  {label}: HTTP {e.code}")
                 return None
             last = f"HTTP {e.code}"

@@ -154,8 +154,12 @@ def ncbi_get(endpoint, params):
     time.sleep(RATE_LIMIT_DELAY)
     try:
         with urlopen(url, timeout=30) as r:
-            return r.read().decode("utf-8", errors="replace")
-    except (OSError, HTTPException) as e:
+            text = r.read().decode("utf-8", errors="replace")
+        # An error page, an empty or a cut-off reply is not an answer either.
+        if ET.fromstring(text).tag.rsplit("}", 1)[-1] in ("html", "eFetchResult"):
+            raise ValueError("an error page instead of an answer")
+        return text
+    except (OSError, HTTPException, ET.ParseError, ValueError) as e:
         log(f"  Network error: {e}")
         _note_net_error(e)
         return None
@@ -263,8 +267,7 @@ def fetch_epmc_pmcid(pmid):
             data = json.loads(r.read().decode("utf-8", errors="replace"))
     except (OSError, HTTPException, json.JSONDecodeError) as e:
         log(f"  EPMC search: {e}")
-        if not isinstance(e, json.JSONDecodeError):
-            _note_net_error(e)
+        _note_net_error(e)
         return None
     results = (data.get("resultList") or {}).get("result") or []
     if not results:

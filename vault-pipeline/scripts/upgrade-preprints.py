@@ -134,11 +134,15 @@ def ncbi_get(endpoint, params):
     time.sleep(RATE_LIMIT_DELAY)
     try:
         with urlopen(url, timeout=30) as r:
-            return r.read().decode("utf-8", errors="replace")
-    except (OSError, HTTPException) as e:
+            text = r.read().decode("utf-8", errors="replace")
+        # An error page, an empty or a cut-off reply is not an answer either.
+        if ET.fromstring(text).tag.rsplit("}", 1)[-1] in ("html", "eFetchResult"):
+            raise ValueError("an error page instead of an answer")
+        return text
+    except (OSError, HTTPException, ET.ParseError, ValueError) as e:
         # OSError, not URLError: a read timeout raises a bare TimeoutError.
         log(f"  Network error: {e}")
-        if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code != 429):
+        if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code not in (401, 403, 407, 408, 429)):
             _net["failed"] = True
         return None
 
