@@ -155,7 +155,10 @@ Three intake paths. Pick whichever fits how you already work:
 ### A: PMID list (RIS or text file)
 
 ```bash
-# From an Endnote XML export, extract PMIDs (writes /tmp/endnote_pmids.txt by default)
+# From a RIS file of any reference manager (looked up by PMID or DOI)
+./add-paper.py --ris library.ris
+
+# From an Endnote XML export, extract PMIDs and DOIs (writes /tmp/endnote_pmids.txt by default)
 ./parse-endnote.py /path/to/library.xml
 
 # Then ingest the new PMIDs
@@ -169,7 +172,7 @@ Three intake paths. Pick whichever fits how you already work:
 ./add-paper.py --biorxiv 10.1101/2024.01.01.123456
 ```
 
-The run ends with a summary, and the exit code is 1 if any import failed. A paper marked `LOOKUP FAILED` hit a network or server error during the full-text lookup: it was written abstract-only, and the nightly stub upgrade retries it. See [`vault-pipeline/README.md`](../vault-pipeline/README.md) for `--html` (open publisher pages) and `extract-mhtml.py` (pages saved from a browser).
+The run ends with a summary, and the exit code is 1 if any import failed or if anything you asked for was not found (`NOT ADDED` in the output lists it). A number in a RIS or Endnote file is used as a PMID only if PubMed's title for it matches. Preprints that PubMed does not list need `--biorxiv`. A paper marked `LOOKUP FAILED` hit a network or server error during the full-text lookup: it was written abstract-only, and the nightly stub upgrade retries it. See [`vault-pipeline/README.md`](../vault-pipeline/README.md) for `--html` (open publisher pages) and `extract-mhtml.py` (pages saved from a browser).
 
 ### C: PDF source folder
 
