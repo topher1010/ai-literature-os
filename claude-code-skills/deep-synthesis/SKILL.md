@@ -105,6 +105,8 @@ PaperQA2 returns an answer with references. Reformat for clarity:
 
 **Be honest about index freshness.** Papers added via `/add-papers` in this session ARE in the PaperQA2 index, unless that intake reported an index error. Missing papers are those that arrived another way (PDFs in `$SOURCE_DIR`, or `add-paper.py` run outside the skill) since the last `paperqa-index.py` run. Flag this only if the user asks about a paper they know arrived that way today.
 
+**Check the cited papers for retractions.** PaperQA2 does not know about them. Before you report an answer, run `grep -lE '^retracted: true' "$VAULT_DIR"/*.md` and compare with the references. If a retracted paper is cited, say so first and tell the user which statements rest on it.
+
 **Don't substitute QMD for PaperQA2.** If `pqa-query.sh` fails or returns a weak answer, say so. Don't fall back to QMD search and pretend it's synthesis — QMD returns document matches, not integrated answers.
 
 **For multi-step research sessions**, the natural workflow is:

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -60,7 +60,7 @@ class SandboxCase(unittest.TestCase):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             out, code = io.StringIO(), 0
-            with mock.patch.multiple(mod, **replace), redirect_stdout(out), redirect_stderr(out):
+            with (mock.patch.multiple(mod, **replace) if replace else nullcontext()), redirect_stdout(out), redirect_stderr(out):
                 try:
                     code = mod.main()
                 except SystemExit as e:

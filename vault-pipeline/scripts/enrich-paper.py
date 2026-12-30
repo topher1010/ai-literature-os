@@ -39,6 +39,8 @@ from http.client import HTTPException
 from urllib.error import HTTPError
 import xml.etree.ElementTree as ET
 
+from pubmed_record import parse_article, status_fields, without_labels
+
 # ── Configuration ──────────────────────────────────────────────────────────────
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
@@ -48,21 +50,13 @@ NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 RATE_LIMIT_DELAY = 0.4   # stay under 3 req/sec (NCBI limit without API key)
 SIMILARITY_THRESHOLD = 0.60
 
-GENERIC_MESH = {
-    "Animals", "Mice", "Rats", "Humans", "Male", "Female", "Adult",
-    "Middle Aged", "Aged", "Young Adult", "Adolescent", "Child", "Infant",
-    "Mice, Inbred C57BL", "Mice, Knockout", "Mice, Transgenic",
-    "Disease Models, Animal", "Rats, Sprague-Dawley", "Rats, Wistar",
-    "Cells, Cultured", "Random Allocation", "Time Factors", "Body Weight",
-    "Body Mass Index", "Dose-Response Relationship, Drug",
-}
-
 PRESERVE_IF_NONEMPTY = {"key_findings", "related_papers", "lab", "type", "full_text",
                         "tags", "integrated"}
 
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
-    "volume", "issue", "pages", "doi", "type", "lab", "full_text",
+    "volume", "issue", "pages", "doi", "type", "publication_types", "retracted",
+    "notices", "lab", "full_text",
     "enrichment_status", "subtopics", "key_findings", "related_papers",
 ]
 
@@ -244,73 +238,11 @@ def fetch_article(pmid):
     try:
         root = ET.fromstring(data)
         article = root.find(".//PubmedArticle")
-        return _parse_xml(article) if article is not None else None
+        return parse_article(article) if article is not None else None
     except ET.ParseError as e:
         log(f"  XML parse error: {e}")
         _net["failed"] = True
         return None
-
-
-def _parse_xml(article):
-    out = {}
-
-    pmid_el = article.find(".//PMID")
-    out["pmid"] = pmid_el.text if pmid_el is not None else None
-
-    title_el = article.find(".//ArticleTitle")
-    if title_el is not None:
-        out["title"] = "".join(title_el.itertext()).strip().rstrip(".")
-
-    abstract_els = article.findall(".//AbstractText")
-    out["abstract"] = " ".join("".join(el.itertext()) for el in abstract_els).strip()
-
-    authors = []
-    for author in article.findall(".//Author"):
-        last = author.findtext("LastName", "")
-        fore = author.findtext("ForeName", "")
-        if not last:
-            collective = author.findtext("CollectiveName", "")
-            if collective:
-                authors.append(collective)
-            continue
-        if fore and fore[-1].isalpha() and (len(fore) <= 2 or fore[-2] == " "):
-            fore += "."
-        authors.append(f"{fore} {last}".strip() if fore else last)
-    out["authors"] = authors
-
-    journal_el = article.find(".//Journal")
-    if journal_el is not None:
-        out["journal"] = journal_el.findtext("Title", "")
-        ji = journal_el.find(".//JournalIssue")
-        if ji is not None:
-            out["volume"] = ji.findtext("Volume") or ""
-            out["issue"] = ji.findtext("Issue") or ""
-            pd = ji.find("PubDate")
-            if pd is not None:
-                year_str = pd.findtext("Year") or pd.findtext("MedlineDate", "")[:4]
-                out["year"] = int(year_str) if year_str.isdigit() else None
-
-    out["pages"] = article.findtext(".//MedlinePgn") or ""
-
-    id_list = article.find(".//PubmedData/ArticleIdList")
-    if id_list is None:
-        id_list = article.find(".//ArticleIdList")
-    if id_list is not None:
-        for id_el in id_list.findall("ArticleId"):
-            if id_el.get("IdType") == "doi":
-                out["doi"] = id_el.text
-            elif id_el.get("IdType") == "pmc":
-                out["pmcid"] = id_el.text
-
-    major, minor = [], []
-    for heading in article.findall(".//MeshHeading"):
-        desc = heading.find("DescriptorName")
-        if desc is None or desc.text in GENERIC_MESH:
-            continue
-        (major if desc.get("MajorTopicYN") == "Y" else minor).append(desc.text)
-    out["mesh_terms"] = (major + minor)[:10]
-
-    return out
 
 
 # ── Title matching ─────────────────────────────────────────────────────────────
@@ -591,6 +523,7 @@ def find_pubmed_record(fm, filepath, body="", force=False):
 
 
 def findings_from_abstract(abstract, n=4):
+    abstract = without_labels(abstract)
     if not abstract:
         return []
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', abstract)
@@ -636,6 +569,14 @@ def merge_pubmed(fm, art):
     update("volume",  art.get("volume") or None)
     update("issue",   art.get("issue") or None)
     update("pages",   art.get("pages") or None)
+
+    # "primary" is what a converted PDF starts with; any other type is the user's.
+    status = status_fields(art)
+    if (fm.get("type") or "primary") == "primary" != status["type"]:
+        changes.append(f"type: {fm.get('type')!r} -> {status['type']!r}")
+        fm["type"] = status["type"]
+    for key in ("publication_types", "retracted", "notices"):
+        update(key, status[key])
 
     mesh = art.get("mesh_terms", [])
     existing = fm.get("subtopics", [])

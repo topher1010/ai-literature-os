@@ -39,7 +39,10 @@ journal: "..."
 pmid: 12345678
 pmcid: PMC1234567
 doi: 10.xxxx/yyyy
-type: research | review | preprint | ...
+type: primary | review | preprint | editorial | letter | ...   # from PubMed's publication types
+publication_types: [...]   # as PubMed lists them
+retracted: true       # only when PubMed says so
+notices: [...]        # retraction, expression of concern, correction; only when there is one
 subtopics: [...]      # MeSH-derived
 tags: [...]           # LLM-assigned factual descriptors
 key_findings: [...]   # 3-5 bullet points, LLM-extracted
@@ -51,6 +54,8 @@ full_text: true | false
 
 [paper body, converted from PDF, publisher HTML or JATS XML]
 ```
+
+`pubmed_record.py` reads every PubMed record, for the scripts and for `pubmed-helper.py`. Type and notices are set at intake and enrichment. A paper that is retracted later is flagged when `refetch-fulltext.py --notices` is run (see [Re-fetching](vault-pipeline/README.md#re-fetching-papers-you-already-have)).
 
 Frontmatter is the search and navigation surface. The body is the evidence. The date a paper was added is deliberately not in the frontmatter; it lives in a sidecar (see below).
 

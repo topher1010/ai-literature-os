@@ -70,6 +70,7 @@ try:
 except Exception:  # pragma: no cover
     _added_dates = None
 from jats_text import is_full_text, jats_to_markdown  # noqa: E402
+from pubmed_record import parse_article, status_fields, without_labels  # noqa: E402
 
 # How the paper got into the vault: "manual" (default), or a label an importer
 # passes with --via (e.g. "digest-save"). Recorded in the sidecar, not the note.
@@ -85,19 +86,10 @@ EPMC_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 BIORXIV_API = "https://api.biorxiv.org/details"
 RATE_LIMIT_DELAY = 0.4   # stay under 3 req/sec
 
-# MeSH terms too generic to be useful
-GENERIC_MESH = {
-    "Animals", "Mice", "Rats", "Humans", "Male", "Female", "Adult",
-    "Middle Aged", "Aged", "Young Adult", "Adolescent", "Child", "Infant",
-    "Mice, Inbred C57BL", "Mice, Knockout", "Mice, Transgenic",
-    "Disease Models, Animal", "Rats, Sprague-Dawley", "Rats, Wistar",
-    "Cells, Cultured", "Random Allocation", "Time Factors", "Body Weight",
-    "Body Mass Index", "Dose-Response Relationship, Drug",
-}
-
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
-    "volume", "issue", "pages", "doi", "type", "lab", "full_text",
+    "volume", "issue", "pages", "doi", "type", "publication_types", "retracted",
+    "notices", "lab", "full_text",
     "enrichment_status", "status", "subtopics", "key_findings",
     "related_papers",
 ]
@@ -296,7 +288,7 @@ def fetch_pubmed(pmid):
     try:
         root = ET.fromstring(data)
         article = root.find(".//PubmedArticle")
-        return _parse_pubmed_xml(article) if article is not None else None
+        return parse_article(article) if article is not None else None
     except ET.ParseError as e:
         log(f"  XML parse error (PubMed): {e}")
         return None
@@ -344,68 +336,6 @@ def resolve_to_pmid(raw):
         return None
     log(f"  Not a recognized identifier (expected PMID, PubMed URL, or DOI): {raw}")
     return None
-
-
-def _parse_pubmed_xml(article):
-    out = {}
-
-    pmid_el = article.find(".//PMID")
-    out["pmid"] = pmid_el.text if pmid_el is not None else None
-
-    title_el = article.find(".//ArticleTitle")
-    if title_el is not None:
-        out["title"] = "".join(title_el.itertext()).strip().rstrip(".")
-
-    abstract_els = article.findall(".//AbstractText")
-    out["abstract"] = " ".join("".join(el.itertext()) for el in abstract_els).strip()
-
-    authors = []
-    for author in article.findall(".//Author"):
-        last = author.findtext("LastName", "")
-        fore = author.findtext("ForeName", "")
-        if not last:
-            collective = author.findtext("CollectiveName", "")
-            if collective:
-                authors.append(collective)
-            continue
-        if fore and fore[-1].isalpha() and (len(fore) <= 2 or fore[-2] == " "):
-            fore += "."
-        authors.append(f"{fore} {last}".strip() if fore else last)
-    out["authors"] = authors
-
-    journal_el = article.find(".//Journal")
-    if journal_el is not None:
-        out["journal"] = journal_el.findtext("Title", "")
-        ji = journal_el.find(".//JournalIssue")
-        if ji is not None:
-            out["volume"] = ji.findtext("Volume") or ""
-            out["issue"] = ji.findtext("Issue") or ""
-            pd = ji.find("PubDate")
-            if pd is not None:
-                year_str = pd.findtext("Year") or pd.findtext("MedlineDate", "")[:4]
-                out["year"] = int(year_str) if year_str.isdigit() else None
-
-    out["pages"] = article.findtext(".//MedlinePgn") or ""
-
-    id_list = article.find(".//PubmedData/ArticleIdList")
-    if id_list is None:
-        id_list = article.find(".//ArticleIdList")
-    if id_list is not None:
-        for id_el in id_list.findall("ArticleId"):
-            if id_el.get("IdType") == "doi":
-                out["doi"] = id_el.text
-            elif id_el.get("IdType") == "pmc":
-                out["pmcid"] = id_el.text
-
-    major, minor = [], []
-    for heading in article.findall(".//MeshHeading"):
-        desc = heading.find("DescriptorName")
-        if desc is None or desc.text in GENERIC_MESH:
-            continue
-        (major if desc.get("MajorTopicYN") == "Y" else minor).append(desc.text)
-    out["mesh_terms"] = (major + minor)[:10]
-
-    return out
 
 
 # ── PMC full text ──────────────────────────────────────────────────────────────
@@ -868,7 +798,7 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
     fm["issue"]   = None
     fm["pages"]   = None
     fm["doi"]     = art.get("doi", doi)
-    fm["type"]    = "primary"
+    fm["type"]    = "preprint"
     fm["lab"]     = None
 
     if jats_md:
@@ -1265,7 +1195,7 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
         "year": art.get("year"), "journal": art.get("journal", ""),
         "volume": art.get("volume") or None, "issue": art.get("issue") or None,
         "pages": art.get("pages") or None, "doi": art.get("doi") or doi,
-        "type": "primary", "lab": None,
+        **status_fields(art), "lab": None,
         "full_text": True, "enrichment_status": "publisher-html",
         "subtopics": art.get("mesh_terms", []) or [],
         "key_findings": key_findings_from_abstract(art.get("abstract", "")),
@@ -1352,6 +1282,7 @@ def make_filename(art):
 
 def key_findings_from_abstract(abstract, n=4):
     """Extract key sentences from abstract for key_findings."""
+    abstract = without_labels(abstract)
     if not abstract:
         return []
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', abstract)
@@ -1390,7 +1321,7 @@ def make_vault_content(art, fulltext_md=None, fulltext_src=None, ris_abstract=No
     fm["issue"]   = art.get("issue") or None
     fm["pages"]   = art.get("pages") or None
     fm["doi"]     = art.get("doi") or None
-    fm["type"]    = "primary"
+    fm.update(status_fields(art))
     fm["lab"]     = None
 
     # Determine full_text and enrichment_status. The caller already verified the
@@ -1445,6 +1376,10 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
     art_doi  = (art.get("doi") or "").lower()
     art_title = art.get("title", "")[:65]
     log(f"  Found: {art_title}")
+    if art.get("retracted"):
+        log(f"  WARNING: PMID {art_pmid} IS RETRACTED. {'; '.join(art.get('notices') or [])}")
+    elif art.get("notices"):
+        log(f"  NOTE: {'; '.join(art['notices'])}")
 
     # Dedup check by DOI
     if art_doi and art_doi in vault_dois:

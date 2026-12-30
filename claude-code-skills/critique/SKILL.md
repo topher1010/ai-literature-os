@@ -27,7 +27,8 @@ This skill verifies citations against PubMed through `pubmed-helper.py` (a thin 
 
 ```bash
 pubmed-helper.py fetch <PMID> [<PMID> ...]   # bibliographic record(s) as JSON: pmid, title, authors,
-                                             #   year, journal, doi, pmcid, abstract (the verify-a-PMID call)
+                                             #   year, journal, doi, pmcid, abstract, publication_types,
+                                             #   retracted, notices (the verify-a-PMID call)
 pubmed-helper.py search "<query>"            # PMIDs for an author-agnostic corroboration search
 pubmed-helper.py related <PMID>              # PubMed "related articles" neighbors of a cited PMID
 pubmed-helper.py pmc-fetch <PMID>            # PMC full-text XML; errors if the PMID has no PMCID
@@ -37,7 +38,7 @@ Batch the PMIDs of a section into one `fetch` call rather than one call per PMID
 
 The helper is on `PATH` after install (see `docs/setup.md`). Optional `NCBI_API_KEY` raises rate limits; without it, the helper sleeps ~0.4 s between calls.
 
-## The eight failure modes you check for
+## The nine failure modes you check for
 
 Every concern you raise gets tagged with one of these failure modes. If a concern doesn't fit any of them, it's probably out of scope for this skill — drop it.
 
@@ -49,6 +50,7 @@ Every concern you raise gets tagged with one of these failure modes. If a concer
 6. **coverage_gap** — A section is written on a topic where the vault has thin coverage (`mcp__qmd__search` returns <3 papers). Suggests the synthesis is working from incomplete evidence.
 7. **abstract_vs_fulltext** — The doc relies on a methods or magnitude detail that would only be visible in the full text, but the cited paper is abstract-only in the vault. Methods, sample sizes, and effect sizes are routinely hidden in abstracts.
 8. **confidence_without_convergence** — Confident phrasing ("definitively", "establishes that", "demonstrates", "in contrast to the field") not backed by multiple independent sources.
+9. **retracted_source** — The cited paper is retracted, or PubMed carries an expression of concern or a correction about it. Mechanical: it comes with the PMID check, for every PMID.
 
 ## The two-phase algorithm
 
@@ -74,7 +76,7 @@ Build a `triage_concerns` list. Each entry should record:
 
 - `location` — section title and approximate paragraph
 - `quote` — verbatim, ≤ 20 words
-- `failure_mode` — one of the 8
+- `failure_mode` — one of the 9
 - `severity` — `critical` (likely wrong, high-impact), `major` (probably wrong or misleading), `minor` (worth flagging but might be fine)
 - `rationale` — why this triggered
 - `verification_plan` — what tool calls would resolve this
@@ -88,6 +90,7 @@ You have a soft budget of ~10–15 tool calls beyond the mechanical PMID verific
 **Always do (mechanical, deterministic):**
 
 - For every PMID in the doc, call `pubmed-helper.py fetch <PMID>` and compare the fetched record's first author + year + journal to the doc's `(Author Year)` parenthetical and surrounding text. Mismatch on author or year = `critical` concern, `critique_confidence: high`. This is the load-bearing check.
+- In the same records, read `retracted` and `notices`. A cited paper with `retracted: true` = `critical` concern, `failure_mode: retracted_source`, `critique_confidence: high`, unless the doc says that it is retracted. An expression of concern = `major`; a correction = `minor`, or `major` if it touches the cited claim. Quote the notice.
 
 **For triaged concerns, by severity:**
 
@@ -153,6 +156,9 @@ Return the critique inline to the parent session as a single markdown block. No 
 **Reviewed:** <doc path>
 **Verification budget used:** <N tool calls, broken down: M mandatory PMID fetches + K verification calls>
 **Summary:** N critical / N major / N minor concerns. M candidates dismissed after verification.
+
+### Retracted or questioned sources
+<one line per cited PMID with a retraction, expression of concern or correction: PMID, Author Year, the notice, where it is cited. Write "None of the N cited PMIDs" if there are none. Never leave this block out.>
 
 ### Concerns
 
@@ -221,7 +227,7 @@ concerns:
 - **Distinguish "couldn't verify" from "verified wrong."** Different confidence levels, different `suggested_action` language.
 - **Declare confidence honestly.** Pattern-only ≠ verified. Use `critique_confidence: low` and say so.
 - **Always include `dismissable_if`** on every concern. You can be wrong. Let the primary judge.
-- **Stay focused on the 8 failure modes.** If you find something interesting that doesn't fit, mention it in `Patterns observed`, not in `concerns`.
+- **Stay focused on the 9 failure modes.** If you find something interesting that doesn't fit, mention it in `Patterns observed`, not in `concerns`.
 - **PMID verification is mandatory.** Every PMID gets fetched. No exceptions. This is the most reliable part of what you do.
 - **Run searches in parallel.** When you have 3 verifications to do, call all the tools in one message, not sequentially.
 - **Match author conventions.** Doc may use "Smith 2010" or "Smith et al. 2010" or the full author list ("Smith, Jones, Lee, Patel & Brown 2010"). Normalize to first-author surname + year for matching against PubMed.

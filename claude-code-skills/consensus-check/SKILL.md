@@ -200,7 +200,7 @@ Adjust sections that don't apply — e.g., if all results support the claim, wri
 
 ## Pairing with `/critique`
 
-Three of `/critique`'s eight failure modes are good candidates for upstream-to-this-skill chaining when the user explicitly invokes the pairing:
+Three of `/critique`'s nine failure modes are good candidates for upstream-to-this-skill chaining when the user explicitly invokes the pairing:
 
 - `single_paper_synthesis` — claim is anchored on one paper but framed as field-level
 - `single_source_contrarian` — claim runs against field consensus with one citation

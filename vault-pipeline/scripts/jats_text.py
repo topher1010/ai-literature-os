@@ -110,6 +110,11 @@ def _inline(el, cited=False):
     return inner
 
 
+def inline_text(el):
+    """An element's whole text on one line, markup removed."""
+    return _squeeze((el.text or "") + "".join(_inline(c) + (c.tail or "") for c in el))
+
+
 # ── Tables ────────────────────────────────────────────────────────────────────
 
 def _rows(parent):

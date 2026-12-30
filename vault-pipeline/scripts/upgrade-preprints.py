@@ -47,6 +47,7 @@ from urllib.request import urlopen
 
 import last_checked
 from jats_text import is_full_text, jats_to_markdown
+from pubmed_record import parse_article, status_fields
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
@@ -63,7 +64,8 @@ PREPRINT_JOURNALS = {
 
 FIELD_ORDER = [
     "pmid", "pmcid", "title", "authors", "year", "journal",
-    "volume", "issue", "pages", "doi", "type", "lab", "full_text",
+    "volume", "issue", "pages", "doi", "type", "publication_types", "retracted",
+    "notices", "lab", "full_text",
     "enrichment_status", "status", "subtopics", "key_findings",
     "related_papers", "tags", "integrated",
 ]
@@ -72,15 +74,6 @@ CHECK_SCOPE = "upgrade-preprints"   # key in $NAV_DIR/_last-checked.json
 
 # Set when a request in the current paper's check failed on the network.
 _net = {"failed": False}
-
-GENERIC_MESH = {
-    "Animals", "Mice", "Rats", "Humans", "Male", "Female", "Adult",
-    "Middle Aged", "Aged", "Young Adult", "Adolescent", "Child", "Infant",
-    "Mice, Inbred C57BL", "Mice, Knockout", "Mice, Transgenic",
-    "Disease Models, Animal", "Rats, Sprague-Dawley", "Rats, Wistar",
-    "Cells, Cultured", "Random Allocation", "Time Factors", "Body Weight",
-    "Body Mass Index", "Dose-Response Relationship, Drug",
-}
 
 
 def log(msg):
@@ -155,7 +148,7 @@ def fetch_pubmed_by_pmid(pmid):
     try:
         root = ET.fromstring(data)
         article = root.find(".//PubmedArticle")
-        return _parse_pubmed_xml(article) if article is not None else None
+        return parse_article(article) if article is not None else None
     except ET.ParseError:
         return None
 
@@ -192,68 +185,6 @@ def search_pubmed_for_published(title, first_author_last):
 
 def _is_preprint_journal(journal):
     return journal.lower().strip() in PREPRINT_JOURNALS
-
-
-def _parse_pubmed_xml(article):
-    out = {}
-
-    pmid_el = article.find(".//PMID")
-    out["pmid"] = pmid_el.text if pmid_el is not None else None
-
-    title_el = article.find(".//ArticleTitle")
-    if title_el is not None:
-        out["title"] = "".join(title_el.itertext()).strip().rstrip(".")
-
-    abstract_els = article.findall(".//AbstractText")
-    out["abstract"] = " ".join("".join(el.itertext()) for el in abstract_els).strip()
-
-    authors = []
-    for author in article.findall(".//Author"):
-        last = author.findtext("LastName", "")
-        fore = author.findtext("ForeName", "")
-        if not last:
-            collective = author.findtext("CollectiveName", "")
-            if collective:
-                authors.append(collective)
-            continue
-        if fore and fore[-1].isalpha() and (len(fore) <= 2 or fore[-2] == " "):
-            fore += "."
-        authors.append(f"{fore} {last}".strip() if fore else last)
-    out["authors"] = authors
-
-    journal_el = article.find(".//Journal")
-    if journal_el is not None:
-        out["journal"] = journal_el.findtext("Title", "")
-        ji = journal_el.find(".//JournalIssue")
-        if ji is not None:
-            out["volume"] = ji.findtext("Volume") or ""
-            out["issue"] = ji.findtext("Issue") or ""
-            pd = ji.find("PubDate")
-            if pd is not None:
-                year_str = pd.findtext("Year") or pd.findtext("MedlineDate", "")[:4]
-                out["year"] = int(year_str) if year_str.isdigit() else None
-
-    out["pages"] = article.findtext(".//MedlinePgn") or ""
-
-    id_list = article.find(".//PubmedData/ArticleIdList")
-    if id_list is None:
-        id_list = article.find(".//ArticleIdList")
-    if id_list is not None:
-        for id_el in id_list.findall("ArticleId"):
-            if id_el.get("IdType") == "doi":
-                out["doi"] = id_el.text
-            elif id_el.get("IdType") == "pmc":
-                out["pmcid"] = id_el.text
-
-    major, minor = [], []
-    for heading in article.findall(".//MeshHeading"):
-        desc = heading.find("DescriptorName")
-        if desc is None or desc.text in GENERIC_MESH:
-            continue
-        (major if desc.get("MajorTopicYN") == "Y" else minor).append(desc.text)
-    out["mesh_terms"] = (major + minor)[:10]
-
-    return out
 
 
 def fetch_pmc_text(pmcid):
@@ -345,6 +276,8 @@ def upgrade_preprint(filepath, dry_run=False):
 
     if published_art.get("authors"):
         fm["authors"] = published_art["authors"]
+
+    fm.update({k: v for k, v in status_fields(published_art).items() if v is not None})
 
     mesh = published_art.get("mesh_terms", [])
     if mesh and not fm.get("subtopics"):

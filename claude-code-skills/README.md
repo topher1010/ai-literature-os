@@ -9,7 +9,7 @@ claude-code-skills/
 ├── science-search/      # Fast vault + PubMed search (2-10 sec)
 ├── deep-synthesis/      # PaperQA2 vault-wide synthesis (30-60 sec)
 ├── add-papers/          # PMID/DOI/bioRxiv intake; updates QMD + PaperQA2 immediately
-├── critique/            # Adversarial review of a draft: PMID verification + 8 failure modes
+├── critique/            # Adversarial review of a draft: PMID and retraction check + 9 failure modes
 ├── consensus-check/     # Optional. Claim-defensibility check via Consensus.app MCP (vendor dep)
 └── new-topic/           # Add, fade or retire a research-digest topic (search + prompt line), checked before applying
 ```
@@ -46,7 +46,7 @@ Every skill that touches PubMed calls `vault-pipeline/scripts/pubmed-helper.py`,
 
 ## The `/critique` → `/consensus-check` pairing (optional)
 
-A useful pattern when running `/critique` on a draft: three of `/critique`'s eight failure-mode tags are good candidates for a targeted `/consensus-check` follow-up by the user:
+A useful pattern when running `/critique` on a draft: three of `/critique`'s nine failure-mode tags are good candidates for a targeted `/consensus-check` follow-up by the user:
 
 - `single_paper_synthesis` — does the broader literature corroborate the one-paper anchor?
 - `single_source_contrarian` — does the field aggregate confirm or contradict the contrarian framing?

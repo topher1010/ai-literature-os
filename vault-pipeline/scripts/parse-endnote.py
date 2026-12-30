@@ -30,8 +30,9 @@ def get_text(el, path):
     """Get text from an element, handling Endnote's <style> wrappers."""
     if el is None:
         return ""
-    node = el.find(path + "/style") if el.find(path + "/style") is not None else el.find(path)
-    return (node.text or "").strip() if node is not None else ""
+    node = el.find(path)
+    # All of the text: a title with an italic word is several <style> elements.
+    return " ".join("".join(node.itertext()).split()) if node is not None else ""
 
 
 def parse_record(rec):
@@ -47,8 +48,7 @@ def parse_record(rec):
 
     authors = []
     for au in rec.findall(".//contributors/authors/author"):
-        style = au.find("style")
-        name = (style.text if style is not None else au.text) or ""
+        name = "".join(au.itertext())
         if name.strip():
             authors.append(name.strip())
     out["authors"] = authors

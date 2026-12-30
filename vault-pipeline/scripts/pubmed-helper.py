@@ -8,7 +8,9 @@ exists; third-party ones are buggy). Skills shell out to this via Bash.
 
 Subcommands:
     search    — esearch: PMIDs for a query
-    fetch     — efetch: bibliographic record for one or more PMIDs (JSON)
+    fetch     — efetch: bibliographic record for one or more PMIDs (JSON), with the
+                whole abstract, publication types, and any retraction, expression
+                of concern or correction
     pmc-fetch — efetch from PMC: full-text XML for a PMID with PMCID
     related   — elink: PMIDs related to one PMID
     by-doi    — esearch by DOI → PMID
@@ -35,6 +37,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from pubmed_record import parse_article
+
 NCBI_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 RATE_LIMIT_DELAY = 0.4  # 3 req/sec without API key; lower if NCBI_API_KEY set
 
@@ -53,6 +57,8 @@ def ncbi_get(endpoint: str, params: dict) -> bytes:
 
 
 def _text(el, tag: str, default: str = "") -> str:
+    """Text of a field that never has markup. Titles and abstracts do: see
+    pubmed_record.py."""
     found = el.find(tag)
     return (found.text or default) if found is not None and found.text else default
 
@@ -77,33 +83,31 @@ def cmd_fetch(args):
     root = ET.fromstring(data)
     out = []
     for art in root.findall(".//PubmedArticle"):
-        record = {
-            "pmid": _text(art, ".//PMID"),
-            "title": _text(art, ".//ArticleTitle"),
-            "journal": _text(art, ".//Journal/Title"),
-            "year": _text(art, ".//PubDate/Year") or _text(art, ".//PubDate/MedlineDate")[:4],
-            "doi": "",
-            "pmcid": "",
+        parsed = parse_article(art)
+        record = {"pmid": parsed["pmid"] or ""}
+        if parsed["retracted"]:
+            record["WARNING"] = "THIS PAPER IS RETRACTED. Do not cite it as evidence."
+        record.update({
+            "title": parsed.get("title", ""),
+            "journal": parsed.get("journal", ""),
+            "year": str(parsed.get("year") or ""),
+            "doi": parsed.get("doi", ""),
+            "pmcid": parsed.get("pmcid", ""),
+            "publication_types": parsed["publication_types"],
+            "retracted": parsed["retracted"],
+            "notices": parsed["notices"],
             "authors": [],
-            "abstract": "",
-        }
-        # Scope to the article's OWN ArticleIdList. A descendant search (".//ArticleId")
-        # also matches PubmedData/ReferenceList/Reference/ArticleIdList — i.e. the IDs of
-        # every cited reference — which silently overwrites doi/pmcid with a reference's.
-        for aid in art.findall("PubmedData/ArticleIdList/ArticleId"):
-            if aid.get("IdType") == "doi":
-                record["doi"] = aid.text or ""
-            elif aid.get("IdType") == "pmc":
-                record["pmcid"] = aid.text or ""
-        for au in art.findall(".//Author"):
-            ln = _text(au, "LastName")
-            fn = _text(au, "ForeName")
+            "abstract": parsed["abstract"],
+        })
+        for au in art.findall("MedlineCitation/Article/AuthorList/Author"):
+            ln, fn = _text(au, "LastName"), _text(au, "ForeName")
             if ln:
                 record["authors"].append(f"{ln} {fn[:1]}" if fn else ln)
-        abs_parts = [el.text or "" for el in art.findall(".//Abstract/AbstractText")]
-        record["abstract"] = " ".join(p for p in abs_parts if p).strip()
         out.append(record)
-    print(json.dumps(out, indent=2))
+    missing = [p for p in args.pmids if p not in {r["pmid"] for r in out}]
+    if missing:
+        print(f"WARNING: PubMed returned no record for: {' '.join(missing)}", file=sys.stderr)
+    print(json.dumps(out, indent=2, ensure_ascii=False))
 
 
 def cmd_pmc_fetch(args):
