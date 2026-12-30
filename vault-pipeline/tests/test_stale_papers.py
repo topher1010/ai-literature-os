@@ -162,6 +162,35 @@ class PaperQAIndex(SandboxCase):
         self.assertEqual([self.hits(w) for w in ("KEPTCLAIM", "OLDCLAIM", "THIRDCLAIM")], [1, 1, 1])
         self.assertEqual(sorted(self.snapshot(self.pkl.parent)), ["docs.pkl", "indexed-files.json"])
 
+    def test_a_damaged_index_is_never_rebuilt_unasked(self):
+        """Embedding every paper again is billed."""
+        self.index()
+        good = self.snapshot(self.pkl.parent)
+        for broken, content in ((self.pkl, b"not an index"), (self.sidecar, b'{"Keep'), (self.sidecar, b"null"),
+                                (self.pkl, None), (self.sidecar, None)):
+            with self.subTest(broken.name, content=content):
+                for name, data in good.items():
+                    (self.pkl.parent / name).write_bytes(data)
+                broken.unlink()
+                if content is not None:
+                    broken.write_bytes(content)
+                before = self.snapshot(self.pkl.parent)
+                out = self.index(rc=1)
+                self.assertEqual((self.embedded, self.snapshot(self.pkl.parent)), ([], before), out)
+                self.assertRegex(out, r"ERROR: .*Nothing was changed\. Put .*--rebuild .*billed")
+        self.index("--rebuild")   # asked for
+        self.assertEqual(len(self.embedded), 2)
+        self.assertEqual(self.hits("KEPTCLAIM"), 1)
+
+    def test_a_damaged_unfinished_rebuild_is_not_started_over_unasked(self):
+        self.index()
+        for name in ("docs.pkl.partial", "indexed-files.json.partial"):
+            (self.pkl.parent / name).write_text("broken")
+        before = self.snapshot(self.pkl.parent)
+        out = self.index("--rebuild", rc=1)
+        self.assertEqual((self.embedded, self.snapshot(self.pkl.parent)), ([], before), out)
+        self.assertIn("Move the two .partial files", out)
+
     def test_one_unreadable_paper_does_not_hold_up_a_rebuild(self):
         self.index()
         (self.vault / "Latin1.md").write_bytes(b"---\ntitle: Mu\xf1oz\n---\nText.\n")

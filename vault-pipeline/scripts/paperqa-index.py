@@ -34,9 +34,14 @@ If the vault looks empty, or more than half of an index of 100 or more papers
 would be removed, nothing is changed: an unmounted or wrong VAULT_DIR looks
 exactly like that. Use --rebuild if the papers really are gone.
 
+If the index exists but cannot be read, or one of its two files is missing,
+nothing is changed either: embedding every paper again is billed, so only
+--rebuild does it.
+
 Exit code: 0 when the index matches the vault, 1 when a paper could not be
 indexed (the others are still saved, and it is retried next run), when stale
-text could not be removed, or when the run refused to remove papers.
+text could not be removed, when the index cannot be read, or when the run
+refused to remove papers.
 
 Required env: VAULT_DIR, OPENROUTER_API_KEY.
 Optional env:
@@ -164,7 +169,7 @@ def load_index_sidecar(path: Path = INDEXED_FILES) -> dict[str, dict]:
             if p.exists():
                 migrated[fname] = {"body": body_hash(p), "dockey": None}
         return migrated
-    return {}
+    raise ValueError(f"{path.name} does not hold a list of papers")
 
 
 def remove_stale(docs, indexed: dict[str, dict], superseded: set[str]) -> tuple[int, int]:
@@ -222,6 +227,14 @@ async def build_index() -> int:
     docs = Docs()
     indexed: dict[str, dict] = {}
 
+    # Embedding every paper again is billed, so it is never done unasked because
+    # a file is damaged or missing.
+    if not rebuild and INDEX_FILE.exists() != INDEXED_FILES.exists():
+        lost = INDEX_FILE if INDEXED_FILES.exists() else INDEXED_FILES
+        print(f"ERROR: {lost} is missing, and the index cannot be used without it. Nothing was changed. "
+              f"Put the file back, or run --rebuild (embeds every paper again, billed).")
+        return 1
+
     going_on = rebuild and PARTIAL_INDEX.exists() and PARTIAL_FILES.exists()
     source, sidecar = (PARTIAL_INDEX, PARTIAL_FILES) if going_on else (INDEX_FILE, INDEXED_FILES)
     if going_on or not rebuild and INDEX_FILE.exists() and INDEXED_FILES.exists():
@@ -232,9 +245,11 @@ async def build_index() -> int:
             indexed = load_index_sidecar(sidecar)
             print(f"  Loaded: {len(indexed)} papers already indexed")
         except Exception as e:
-            print(f"  WARNING: could not load existing index ({e}), rebuilding from scratch")
-            docs = Docs()
-            indexed = {}
+            what = f"Move the two .partial files out of {INDEX_DIR} and run --rebuild again to start over" if going_on \
+                else "Put back a copy that works, or run --rebuild"
+            print(f"ERROR: {source.name} or {sidecar.name} cannot be read ({type(e).__name__}: {e}). "
+                  f"Nothing was changed. {what} (embeds every paper again, billed).")
+            return 1
     elif rebuild:
         print("--rebuild: starting from scratch")
     else:
@@ -310,8 +325,12 @@ async def build_index() -> int:
             print(f"  {name}: {err}")
 
     # Papers that a search finds today and would not find in the rebuilt index.
-    would_miss = [n for n in load_index_sidecar() if n in names and n not in indexed] \
-        if rebuild and INDEX_FILE.exists() else []
+    would_miss = []
+    if rebuild and INDEX_FILE.exists():
+        try:
+            would_miss = [n for n in load_index_sidecar() if n in names and n not in indexed]
+        except ValueError:
+            pass   # the old index is unusable: nothing is lost with it
     if changed or going_on:
         index_file, files_file = (PARTIAL_INDEX, PARTIAL_FILES) if would_miss else (INDEX_FILE, INDEXED_FILES)
         print(f"\nSaving index to {index_file}...")
