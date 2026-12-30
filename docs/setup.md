@@ -177,7 +177,11 @@ Drop PDFs into `$SOURCE_DIR/`. Then run:
 ./sync-vault.sh
 ```
 
-**Duplicates.** The sync keeps one copy of each paper. When two files share a PMID or a DOI, or have the same full title and only one has a PMID, it keeps the better copy (full text always beats an abstract) and moves the other to `$NAV_DIR/removed-duplicates/`. Nothing is deleted: move a file back into the vault to undo, or empty the folder when you are sure. When the files may be different papers (for example their DOIs differ), it moves nothing and writes an `UNCERTAIN DUPLICATE` line to `sync-vault.log` for you to decide. To see what it would do first, run `./check-duplicates.py --auto-resolve --dry-run`. Keep `NAV_DIR` outside `VAULT_DIR`.
+**Duplicates.** The sync moves a file out of the vault only when it is clearly redundant: it shares a PMID, a DOI or the full title with another file, no detail conflicts, and at least 80% of its text is in the copy that stays. An abstract next to its full text is the usual case, and the full text always stays. The file goes to `$NAV_DIR/removed-duplicates/`. Nothing is deleted: move it back into the vault to undo, or empty the folder when you are sure.
+
+Everything else is left alone and written to `sync-vault.log` as an `UNCERTAIN DUPLICATE` line for you to decide: a supplement with the article's DOI, your own notes with a paper's PMID, a preprint and its published version, or a PDF next to a PubMed Central copy (the PDF has references the other lacks). If you settle one by hand, move the file you do not want out of the vault.
+
+If a run would move more than 5 files and more than 5% of the vault, it moves nothing and reports an error. This can happen on a first import with many real duplicates. Check the list with `./check-duplicates.py --auto-resolve --dry-run`, then run `./check-duplicates.py --auto-resolve --allow-many` once. Keep `NAV_DIR` outside `VAULT_DIR`.
 
 The first run on a real vault will be slow (proportional to paper count + your network bandwidth for PMC fetches and embedding API calls). Subsequent runs are incremental.
 

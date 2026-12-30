@@ -91,7 +91,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 
 - `add-paper.py --html` and `extract-mhtml.py` refuse to overwrite a body that is already tier 2 or 3.
 - `upgrade-stubs.py` runs three phases each night: abstract-only stubs to JATS, PDF text to longer JATS, and publisher HTML to JATS whenever a real body appears.
-- `check-duplicates.py` ranks copies by whether they have full text, then PMID, then tier, then integration, then word count. An abstract never replaces full text, and a long PDF copy never evicts a cleaner HTML or JATS copy.
+- `check-duplicates.py` only keeps a copy from the highest tier present, and only moves a file whose text is already in the kept copy. An abstract never replaces full text, and a long PDF copy never evicts a cleaner HTML or JATS copy.
 - Europe PMC is used to *discover* PMCIDs that PubMed has not linked yet; the text itself comes from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup.
 
 ## The navigation layer (`$NAV_DIR`)
@@ -205,7 +205,7 @@ Per paper: resolve DOIs and URLs to PMIDs (anything unrecognized is skipped, bec
 For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` then runs:
 
 1. **Convert.** Docling extracts text and structure (pdftotext as fallback). A PDF whose DOI is already in the vault with full text is skipped; one that matches an abstract-only stub fills it in.
-2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` by PMID, DOI and title; the canonical copy is the one with full text, then by PMID, full-text tier, integration, word count and filename length. A full-text copy without a PMID gets the PMID and any missing citation fields from the other copy. The other copies move to `$NAV_DIR/removed-duplicates/`; nothing is deleted. Files with different DOIs or PMIDs, files that match on title alone with conflicting years or authors, and copies whose full-text labels do not fit their length are reported as `UNCERTAIN DUPLICATE` and left in place.
+2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` finds files that share a valid PMID, a valid DOI or a full title. It moves a file to `$NAV_DIR/removed-duplicates/` only when no detail conflicts (IDs, year, authors, title) and at least 80% of its text is in the copy that stays; nothing is deleted. If the kept copy has no PMID, it takes over the PMID and any missing citation fields. Everything else is reported as `UNCERTAIN DUPLICATE` and left in place. A run that would move more than 5 files and more than 5% of the vault moves nothing and exits 1 (`--allow-many` overrides).
 3. **Enrich from PubMed.** `enrich-paper.py` searches by PMID, DOI, author and page, author and keywords, title, filename, then author alone. Every non-DOI match must share an author surname, and the PubMed title must appear in the body. Unenriched is better than falsely matched.
 4. **LLM fallback.** `enrich-llm.py` sends the first 60 lines of a `failed` paper to `claude -p` (Sonnet, zero tools) for title, authors, year, journal and DOI (up to 3 per night).
 5. **Dedup, pass 2.** Enrichment cleans the noisy Docling title, so a title match against an existing copy can now succeed.
@@ -218,7 +218,7 @@ For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` 
 12. **Cluster and index.** `cluster-vault-graph.py full-run`, then `generate-index.py`.
 13. **PaperQA2 index.** `paperqa-index.py` indexes new papers and papers whose body sha256 changed, and removes deleted papers and outdated versions. It refuses to remove more than half of an index of 100 or more papers, which is what an unmounted vault looks like.
 
-A failed step does not stop the later ones. It writes an `ERROR: step '...' failed` line to `sync-vault.log`, and the script exits 1 at the end, so a cron wrapper or monitor can tell. `paperqa-index.py` counts as failed when any paper could not be indexed. The converter, the upgraders, `enrich-llm.py` and `integrate-paper.sh` log a problem with a single paper and still exit 0.
+A failed step does not stop the later ones. It writes an `ERROR: step '...' failed` line to `sync-vault.log`, and the script exits 1 at the end, so a cron wrapper or monitor can tell. `paperqa-index.py` counts as failed when any paper could not be indexed. The converter, the upgraders, `enrich-paper.py`, `enrich-llm.py` and `integrate-paper.sh` log a problem with a single paper and still exit 0; `enrich-paper.py` does so even when PubMed could not be reached at all (it logs a `WARNING` with the number of papers it could not check).
 
 ### Unpublished, in-review and preprint manuscripts
 

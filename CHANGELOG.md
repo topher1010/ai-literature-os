@@ -9,10 +9,11 @@
 
 ### Changed behaviour
 
-- `check-duplicates.py --auto-resolve` moves duplicates to `$NAV_DIR/removed-duplicates/` instead of deleting them. It compares full titles, and it only reports (`UNCERTAIN DUPLICATE`) files that may be different papers, for example a preprint and its published version with different DOIs. `--dry-run` previews it. A copy with full text now beats an abstract-only copy that has a PMID, and takes over its PMID and missing citation fields; before, the full text was deleted.
-- `sync-vault.sh --dry-run` and `enrich-paper.py --dry-run` no longer change or delete paper files. `enrich-paper.py` leaves a note unchanged when PubMed could not be reached, instead of marking it `failed`.
+- `check-duplicates.py --auto-resolve` moves duplicates to `$NAV_DIR/removed-duplicates/` instead of deleting them, and only when no detail conflicts and at least 80% of a file's text is in the copy that stays. Everything else is reported as `UNCERTAIN DUPLICATE`, for example a preprint and its published version, a supplement, or a PDF next to a PMC copy. Full text now always beats an abstract, even without a PMID (it takes the PMID over). Placeholder IDs such as `0` or `N/A` are ignored. A run that would move an unusually large share of the vault stops; `--allow-many` overrides, `--dry-run` previews.
+- Nightly scripts replace a note through a temporary file, so a full disk or a killed process cannot cut a paper short.
+- `sync-vault.sh --dry-run` and `enrich-paper.py --dry-run` no longer change or delete paper files. `enrich-paper.py` leaves a note unchanged when PubMed gave no usable answer, instead of marking it `failed`, and skips a file it cannot read instead of stopping.
 - `sync-vault.sh` writes one `ERROR` line per failed step, and `paperqa-index.py` exits 1 when any paper could not be indexed. The health collector lists every `ERROR` line of the latest run.
-- `paperqa-index.py` removes deleted papers and outdated versions. `indexed-files.json` now stores the body hash and the document key per paper; old files are read as before.
+- `paperqa-index.py` removes deleted papers and outdated versions. A `--rebuild` in which some papers fail keeps the previous index as `docs.pkl.bak` and `indexed-files.json.bak`. `indexed-files.json` now stores the body hash and the document key per paper; old files are read as before.
 - `relate-papers.sh` recomputes every entry on each run. `--force` now means "overwrite even if the result is much smaller than the existing file".
 - The setup demo uses three checked open-access papers and builds the PaperQA2 index.
 

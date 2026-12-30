@@ -531,7 +531,7 @@ grep -o "Loaded: [0-9,]* papers already indexed" "${LOG_DIR:-${XDG_STATE_HOME:-$
 
 #### 9b. Duplicate auto-resolve safety
 
-`check-duplicates.py` keeps the best copy and moves the others to `$NAV_DIR/removed-duplicates/` (`MOVED DUPLICATE` lines). Files that may be different papers stay in the vault and are logged as `UNCERTAIN DUPLICATE`. Look in the most recent sync run:
+`check-duplicates.py` moves a file to `$NAV_DIR/removed-duplicates/` (`MOVED DUPLICATE` lines) only when its text is already in the copy that stays. Everything else stays in the vault and is logged as `UNCERTAIN DUPLICATE`. If it would move an unusually large share of the vault, it moves nothing and logs an `ERROR` naming the count: WARNING, and suggest checking the list with `--dry-run`, because placeholder or wrong IDs look like this. Look in the most recent sync run:
 
 ```bash
 LOG="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
