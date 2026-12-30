@@ -37,6 +37,7 @@ vault-pipeline/
 │   ├── README.md               # Which commit + how to apply
 │   ├── llm.ts.patched          # OpenRouter transport + loud-fail
 │   └── store.ts.patched        # vec0 UNIQUE fix, refuse-DROP guard, document upsert
+├── tests/                      # Offline regression tests: python3 -m unittest discover -s vault-pipeline/tests
 └── requirements.txt            # paperqa, docling, litellm, igraph, scikit-learn, bs4, ...
 ```
 

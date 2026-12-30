@@ -80,12 +80,15 @@ The code was ported from a private system that runs unattended. The public histo
 
 ## Run the tests
 
-No keys, network, database or packages to install; you need Node 24.
+No keys, network, database or packages to install. The digest needs Node 24; the vault pipeline needs Python 3.11 or later on Linux.
 
 ```bash
-(cd research-digest/pipeline && npm test)    # 155 tests
-(cd research-digest/frontend && npm test)    # 95 tests
+(cd research-digest/pipeline && npm test)              # 155 tests
+(cd research-digest/frontend && npm test)              # 95 tests
+python3 -m unittest discover -s vault-pipeline/tests   # 28 tests; one is skipped without numpy
 ```
+
+The Python tests run the real scripts on a made-up vault in a temporary folder. They cover dry runs, the duplicate check, failure reporting and the removal of deleted papers, not the whole pipeline.
 
 On a fresh clone the pipeline tests warn that `topics.json` and the prompt files are missing and use the shipped examples. That is expected.
 
