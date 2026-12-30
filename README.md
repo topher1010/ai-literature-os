@@ -76,6 +76,19 @@ A detailed diagram and the pipeline's hard rules are in [`ARCHITECTURE.md`](ARCH
 
 [`docs/lessons-learned.md`](docs/lessons-learned.md) is the personal part of the repo. From April to December 2026 Chris kept a log of everything that broke while this system ran unattended; the page is what that log taught, from failures that make no noise to fixes that were not fixes.
 
+The code was ported from a private system that runs unattended. The public history starts with v0.2.0 in May 2026, and most later work arrived in one large port on 2026-12-05, so the commit dates do not show how long the code has been in use.
+
+## Run the tests
+
+No keys, network, database or packages to install; you need Node 24.
+
+```bash
+(cd research-digest/pipeline && npm test)    # 155 tests
+(cd research-digest/frontend && npm test)    # 95 tests
+```
+
+On a fresh clone the pipeline tests warn that `topics.json` and the prompt files are missing and use the shipped examples. That is expected.
+
 ## What's NOT in the box
 
 This is tooling, not content or judgment. The repo leaves out:

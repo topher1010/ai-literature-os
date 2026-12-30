@@ -28,7 +28,7 @@ Use this skill when the user's question requires **reading across many papers** 
 
 **For reading and discussing specific papers in conversation** — if the user has already identified 3-8 papers and wants to read and reason over them interactively, that's better done in the main Claude Code session where the user's grant aims, reviewer feedback, and experimental ideas are in context. PaperQA2 doesn't have that conversational context.
 
-**For papers added in the current session** — Papers added via `/add-papers` are indexed into PaperQA2 and QMD immediately on intake, so they ARE available for synthesis right away. Only papers that arrived through other paths (Endnote PDF pipeline, Supabase sync) wait for the next nightly `sync-vault.sh` run before appearing in the index.
+**For papers added in the current session** — Papers added via `/add-papers` are indexed into PaperQA2 and QMD immediately on intake, so they ARE available for synthesis right away. Papers that arrived any other way (PDFs dropped into `$SOURCE_DIR`, `add-paper.py` run by hand or by an importer) wait for the next nightly `sync-vault.sh` run before appearing in the index.
 
 ## Pre-synthesis: map the thematic landscape
 
@@ -103,7 +103,7 @@ PaperQA2 returns an answer with references. Reformat for clarity:
 
 **Passage-level citations are the value.** PaperQA2's strength over QMD search is that it reads the actual text and cites specific passages. Preserve these citations in your output — they're what makes the synthesis trustworthy and useful for grant writing.
 
-**Be honest about index freshness.** Papers added via `/add-papers` in this session ARE in the PaperQA2 index (intake updates the index immediately). The only papers missing from PaperQA2 are those that arrived via the nightly Endnote PDF pipeline or Supabase sync since the last `paperqa-index.py` run — flag this only if the user is asking about a paper they know arrived through one of those paths today.
+**Be honest about index freshness.** Papers added via `/add-papers` in this session ARE in the PaperQA2 index, unless that intake reported an index error. Missing papers are those that arrived another way (PDFs in `$SOURCE_DIR`, or `add-paper.py` run outside the skill) since the last `paperqa-index.py` run. Flag this only if the user asks about a paper they know arrived that way today.
 
 **Don't substitute QMD for PaperQA2.** If `pqa-query.sh` fails or returns a weak answer, say so. Don't fall back to QMD search and pretend it's synthesis — QMD returns document matches, not integrated answers.
 

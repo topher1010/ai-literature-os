@@ -41,6 +41,3 @@ scikit-learn>=1.3           # k-NN graph in cluster-vault-graph.py
 # Graph clustering (Leiden)
 python-igraph>=0.11
 leidenalg>=0.10
-
-# Optional: Supabase sync (only needed if you wire up the digest curation flow)
-supabase>=2.0
