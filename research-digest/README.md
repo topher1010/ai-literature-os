@@ -1,6 +1,6 @@
 # `research-digest/`
 
-Optional weekly literature triage system. Polls PubMed, bioRxiv, and NIH Reporter for relevant papers and grants; scores every candidate with Claude against your research interests; stores results in Supabase; serves a Vercel-deployed site where you browse the week, save papers with one click (which also queues them for your vault), and keep a public page of curated picks.
+Optional weekly literature triage system. Polls PubMed, bioRxiv, and NIH Reporter for relevant papers and grants; scores every candidate with Claude against your research interests; stores results in Supabase; serves a Vercel-deployed site where you browse the week, save papers with one click (which also queues them for your vault), and keep a page of curated picks. The whole site is public, not only the picks; [`docs/responsible-use.md`](../docs/responsible-use.md) lists what it shows about you.
 
 Your research interests are data, not code: `pipeline/config/topics.json` holds one entry per topic (a line in the scoring prompt plus the PubMed searches that feed it). A monthly job compares what you actually read and save with those topics and proposes, on the digest page, to add a topic you keep reading about or to fade one you never save from. You click Add or Keep; the next weekly run applies it. This is "Living Interests".
 
@@ -28,7 +28,7 @@ research-digest/
 
 ## Setup quick reference
 
-1. **Database:** apply [`pipeline/schema.sql`](pipeline/schema.sql) to a fresh Supabase project. It creates the tables, the `public_papers` view, the unique indexes and the RLS policies.
+1. **Database:** apply [`pipeline/schema.sql`](pipeline/schema.sql) to a fresh Supabase project. It creates the tables, the `public_papers` view, the unique indexes, the RLS policies and the permissions of each role.
 2. **Pipeline config** (in `pipeline/`):
    ```bash
    cp config/topics.example.json          config/topics.json
@@ -59,7 +59,7 @@ research-digest/
 - **Fail-closed topics.** A malformed `topics.json`, or a search without a prompt line, stops the run before anything is fetched or written.
 - **Weekly QC** checks that the run landed in Supabase and reports Healthy / Warning / Broken.
 - **Safe rendering.** The site escapes every pipeline-written string and runs stored summary HTML through a strict allowlist sanitizer.
-- **Tests.** `npm test` in `pipeline/` (155 tests) and `frontend/` (95 tests), node:test, no network, no keys, under a second each.
+- **Tests.** `npm test` in `pipeline/` (160 tests) and `frontend/` (95 tests), node:test, no network, no keys, under a second each.
 
 ## When to skip this entirely
 

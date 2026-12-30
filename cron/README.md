@@ -21,7 +21,7 @@ cron/
 
 ## Critical ordering
 
-Any other-collection re-embed cron **must** run *after* the vault re-embed cron. The QMD `--collection` flag is silently ignored upstream ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)); ordering is the only enforcement. The digest's drift check and QC must run after the weekly digest run has finished.
+Any other-collection re-embed cron **must** run *after* the vault re-embed cron. The pinned QMD version silently ignores the `--collection` flag of `embed` (fixed upstream in May 2026, [tobi/qmd#558](https://github.com/tobi/qmd/issues/558)); ordering is the only enforcement. The digest's drift check and QC must run after the weekly digest run has finished.
 
 If your timezone or run-frequency preferences differ, edit accordingly, but keep the ordering.
 

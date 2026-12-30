@@ -131,7 +131,7 @@ Add the paper by PMID first so the note has authoritative PubMed metadata, and c
 
 ## Local PDF full text (manual one-off, last resort)
 
-**When to use:** the user has a **PDF on disk** and wants its full text in the vault: typically a paywalled paper with no PMC copy, or an unpublished manuscript. Try PMID, DOI, `--html` and the saved-page route first.
+**When to use:** the user has a **PDF on disk** and wants its full text in the vault: typically a paywalled paper with no PMC copy, or an unpublished manuscript that passes the check in Case B. Try PMID, DOI, `--html` and the saved-page route first.
 
 Run conversion with the **virtualenv's Python** (the one `sync-vault.sh` uses, `$VENV_PYTHON`, default `~/.venvs/ai-literature-os/bin/python`), where docling is installed. A system `python3` without docling fails with a misleading "docling is not installed" error. Do not reimplement conversion; reuse `convert-vault.py`:
 
@@ -151,7 +151,11 @@ PY
 
 The import reads `SOURCE_DIR` and `VAULT_DIR` from the environment (source your env file first), and calls `$DOCLING_BIN` (default: `docling` on `PATH`): set `DOCLING_BIN=~/.venvs/ai-literature-os/bin/docling` unless the virtualenv is activated. Copy the PDF to local disk first if it sits on a network or cloud-synced mount; those can throw transient I/O errors during a multi-minute conversion.
 
-**Case B: an unpublished manuscript or preprint PDF not yet in the vault.** Convert it, then create a new note whose frontmatter **includes a `status:` field** (`preprint`, `in-review` or `in-press`). Never cite an `in-review` paper as published. When it is published, add the PMID and re-run enrichment for that file.
+**Case B: an unpublished manuscript or preprint PDF not yet in the vault.**
+
+**Stop and check before you open or convert an unpublished manuscript.** Its text goes to Anthropic in this session, and to OpenRouter and Anthropic once it is in the vault. Refuse a manuscript the user is reviewing for a journal or a funder, one under embargo, and anything with patient or other confidential data. For any other unpublished manuscript, ask the user whether every author agrees to this and no rule or agreement forbids it, and go on only after a clear yes. A preprint that is already public needs no check. The rule is in `docs/responsible-use.md` of the ai-literature-os repository.
+
+Then convert it and create a new note whose frontmatter **includes a `status:` field** (`preprint`, `in-review` or `in-press`). Never cite an `in-review` paper as published. When it is published, add the PMID and re-run enrichment for that file.
 
 After a real (non-dry-run) upgrade by any of these three routes, run the post-intake index update below.
 
@@ -188,7 +192,7 @@ The two indexes are independent, so a failure in one does not stop the other. `p
 
 **Run the block exactly as written. Do not pipe it, or any step of it, through `tail`, `head`, `grep` or `tee`.** A pipeline reports the exit code of its last command, so a failed `update` looks successful and `embed` runs anyway. If you need less output, wrap the block in `{ ...; } > /tmp/post-intake.log 2>&1`, then read the end of the file. If either exit code is not 0, report the error; do not run the later steps by hand.
 
-**`--collection` does not scope `update` or `embed`** (a known QMD limitation, [tobi/qmd#558](https://github.com/tobi/qmd/issues/558)). Both process every collection, so an error in a note from another collection can stop this update too. Report it; don't work around it.
+**`--collection` does not scope `update` or `embed`** in the pinned QMD version (for `embed`, fixed upstream later: [tobi/qmd#558](https://github.com/tobi/qmd/issues/558)). Both process every collection, so an error in a note from another collection can stop this update too. Report it; don't work around it.
 
 **Route the QMD steps through `qmd-openrouter.sh`, never bare `qmd`.** The wrapper exports `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `QMD_EMBED_MODEL`, so embeddings go to the remote model your stored vectors were built with. A bare `qmd embed` falls back to a local 768-dimension model and trips the patched store's dimension guard (`vec0 schema mismatch detected (existing dim=3072, incoming dim=768)`): the embed fails and the new papers stay out of vector search until the nightly sync. Sourcing the env file alone is not enough; it loads keys, not the routing variables. Never "fix" the guard with `QMD_ALLOW_VEC_RECREATE=1`: that wipes the stored vectors.
 

@@ -63,7 +63,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 
 | Value | Meaning |
 |---|---|
-| `in-review` | Unpublished manuscript. **Never cite as published evidence.** |
+| `in-review` | Unpublished manuscript that [may be shared with the services used here](#unpublished-in-review-and-preprint-manuscripts). **Never cite as published evidence.** |
 | `preprint` | bioRxiv or medRxiv with a DOI; may or may not have a PMID. |
 | `in-press` | Accepted; may have a PMID; not final. |
 | (omitted) | Standard published paper. The default. |
@@ -138,7 +138,7 @@ Anything that writes into the vault must obey these. Past violations caused embe
 3. **Any write to paper frontmatter is a deliberate re-embedding event.** It changes the file hash and triggers a QMD re-embed.
    **The body belongs to the pipeline.** The nightly run can replace the text of a paper file with a better source, so users should keep their own notes in a separate file outside `$VAULT_DIR`. A script that replaces a body must go through `replace_body()` in `safe_write.py`, which saves the old file to `$NAV_DIR/replaced-notes/` first and changes nothing if it cannot, and must ask `keeps_content()` in `text_compare.py` before that. A new note is written with `create_note()`, which lists its text as unedited.
 4. **Sidecars are authoritative for volatile data.** `_related-papers.json` for neighbors, `_added-dates.json` for add dates, `_organism-facet.json` for organism. Never write these into frontmatter.
-5. **QMD `--collection` does not scope `embed` or `update`.** Upstream bug ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)). Cron ordering does the scoping. **Never combine `-f` (force) with `-c` (collection)**: the `-c` is dropped and `-f` wipes vectors globally.
+5. **QMD `--collection` does not scope `embed` or `update` in the pinned version.** For `embed` this was fixed upstream in May 2026 ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)), after the version used here. Until the pin moves, cron ordering does the scoping. **Never combine `-f` (force) with `-c` (collection)**: the `-c` is dropped and `-f` wipes vectors globally.
 6. **Every QMD call that can embed goes through `qmd-openrouter.sh`.** A bare `qmd embed` uses QMD's small local model; the patched store then refuses to mix dimensions.
 7. **Reviews and topic clusters are navigation aids, not evidence.** Cite primary papers, not the cluster file or the librarian's report.
 8. **In-review papers are never cited as published evidence.** The `status:` field exists to flag them.
@@ -233,7 +233,9 @@ A failed step does not stop the later ones. It writes an `ERROR: step '...' fail
 
 ### Unpublished, in-review and preprint manuscripts
 
-The automated pipeline handles published papers. For a manuscript:
+> **First check that the text may leave your computer.** The pipeline sends it to OpenRouter and Anthropic, the same night. Never add a manuscript you are reviewing for a journal or a funder, one under embargo, or anything with patient or other confidential data. Add your own or a colleague's unpublished manuscript only if every author agrees to that and no rule or agreement forbids it. See [`docs/responsible-use.md`](docs/responsible-use.md).
+
+The automated pipeline handles published papers. For a manuscript that passes this check:
 
 1. Place the file in `$SOURCE_DIR/manual/` and let the nightly conversion pick it up.
 2. Add a `status:` field to its frontmatter (`in-review`, `preprint` or `in-press`).
@@ -297,7 +299,7 @@ Example crontab in [`cron/example-crontab`](cron/example-crontab):
 | Sunday 9 AM | Research digest drift check, `bin/interest-drift.sh` (runs once a month) |
 | Sunday 9:15 AM | Research digest QC, `bin/digest-qc.sh` |
 
-**Critical ordering:** any other-collection re-embed must run *after* the vault re-embed. The `--collection` flag is ignored upstream; ordering is the only enforcement.
+**Critical ordering:** any other-collection re-embed must run *after* the vault re-embed. The pinned QMD ignores the `--collection` flag; ordering is the only enforcement.
 
 ## Recovery
 

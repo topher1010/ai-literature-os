@@ -50,6 +50,6 @@ After any `bun update -g qmd` or any QMD source pull. The patches do not survive
 
 ## Upstream status
 
-Both patches are local. Upstream issue tracker: https://github.com/tobi/qmd/issues — search for OpenRouter / OpenAI-compatible embedding transport, and for the vec0 UNIQUE catch behavior ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)).
+Both patches are local. Upstream issue tracker: https://github.com/tobi/qmd/issues — search for OpenRouter / OpenAI-compatible embedding transport, and for the vec0 UNIQUE catch behavior. Newer versions have changed in these areas, and `embed --collection`, which the pinned version ignores, works since May 2026 ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)).
 
 If you upgrade QMD past `96634da` without re-applying these patches, `embed` will silently use the local model and `vsearch` will silently break on certain error paths; the pipeline will lie about working. Whether newer upstream QMD already upserts in `insertDocument` has not been checked; diff before dropping that patch.

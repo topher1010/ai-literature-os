@@ -2,7 +2,9 @@
 
 End-to-end installation guide. Setup time depends on your prior experience with Bun, Python venvs, and OpenRouter; the initial embedding pass is proportional to vault size (see [What it costs](#what-it-costs)).
 
-> **Prereq check.** This guide assumes Linux or macOS, a working terminal, basic command-line comfort, and that you can install system packages on your machine. If any of those isn't true, this is not the right repo for you.
+> **Prereq check.** This guide assumes Linux, a working terminal, basic command-line comfort, and that you can install system packages on your machine. If any of those isn't true, this is not the right repo for you.
+>
+> **macOS is not tested.** The nightly script and the librarian use options of the GNU tools (such as `xargs -d`) that macOS's own versions lack. Some steps would be skipped, and not all of them would say so. The `brew` commands below only install the packages.
 
 ## What you need
 
@@ -176,7 +178,7 @@ If all of these produced output, the install works. Two things look wrong with t
 
 ## Step 6: Real vault
 
-> **Keep your own notes outside `VAULT_DIR`.** The nightly run treats every Markdown file there that has a property header as a paper: it adds tags and other properties, can replace a short title, and sends the text to the model services. It can also replace the text of a paper file, for example when full text appears for a paper that had only an abstract. If you wrote anything in that text, the note is left alone instead (`KEPT` in the log), so it does not get the better version either. The previous version is always saved to `$NAV_DIR/replaced-notes/` first. [What happens to text you wrote in a note](../vault-pipeline/README.md#what-happens-to-text-you-wrote-in-a-note) has the details and the exceptions. In the properties at the top, your own tags are kept, but `key_findings` is rewritten when a paper is tagged. Enrichment and upgrades also drop comments and empty properties from that header, and join text that runs over several lines into one line.
+> **Keep your own notes outside `VAULT_DIR`.** The nightly run treats every Markdown file there that has a property header as a paper: it adds tags and other properties, can replace a short title, and sends the text to the model services. It can also replace the text of a paper file, for example when full text appears for a paper that had only an abstract. If you wrote anything in that text, the note is left alone instead (`KEPT` in the log), so it does not get the better version either. The previous version is always saved to `$NAV_DIR/replaced-notes/` first. [What happens to text you wrote in a note](../vault-pipeline/README.md#what-happens-to-text-you-wrote-in-a-note) has the details and the exceptions. In the properties at the top, your own tags are kept, but `key_findings` is rewritten when a paper is tagged; if it held anything that is not from the paper's own text, the note is first saved to the same folder. Enrichment and upgrades also drop comments and empty properties from that header, and join text that runs over several lines into one line.
 
 Three intake paths. Pick whichever fits how you already work:
 
@@ -345,7 +347,9 @@ Then load `scientific-identity.md` into your agent however your tool supports (C
 
 The research digest is the discovery route into the vault. It polls PubMed, bioRxiv and NIH RePORTER weekly, scores every candidate with Claude against your research topics, stores the results in Supabase, and serves a Vercel site where you review the week and save papers. The vault pipeline above works without it.
 
-> **Not tried on a new database.** `schema.sql` was put together from the changes made to the author's database over time. It has not been run on an empty one. Read the output when you apply it, and expect to fix something.
+> **Tested locally, not on Supabase itself.** `schema.sql` was applied to an empty Postgres 17 database with Supabase's three roles, under its older and its newer default permissions: visitors could only read, and the reads and writes of the site and the pipeline worked. It has not been run on a new Supabase project, so read the output when you apply it and run the checks at the end of the file.
+>
+> **The site is public.** Anyone with the address can see what you work on, which grants you flagged and what you saved. [`responsible-use.md`](responsible-use.md) has the list.
 
 Each part has its own README:
 

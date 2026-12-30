@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Security fix: visitors could change the digest's saved papers
+
+If you run the research digest, paste this into the Supabase SQL editor now:
+
+```sql
+REVOKE INSERT, UPDATE, DELETE ON public.public_papers FROM PUBLIC, anon, authenticated;
+```
+
+If Supabase answers that `public_papers` does not exist, your database is from the first version of this file; follow the upgrade steps at the top of `schema.sql`.
+
+`schema.sql` did not say who may write to the `public_papers` view and left it to the project's default permissions. In Supabase projects with the older defaults, anyone could add, change and delete saved papers with the key that is in the web page. In projects with the newer defaults (for new projects since May 30, 2026), most pages and the weekly run could not use the database at all.
+
+- **Then run the whole new `schema.sql`.** It can be run again on an existing database and keeps your data. It now starts by removing every permission on each table, view and sequence, and gives visitors reading only and the service key only what the pipeline and the site use. Scripts of your own that use the service key for something else may need a `GRANT`.
+- **Look at your saved papers** for entries that you did not add. Nothing records who made a change.
+- A test checks that every object in the file has explicit permissions.
+
+### Unpublished manuscripts, your findings, and what is public
+
+- **Unpublished manuscripts:** the instructions for adding them now start with the check whether their text may be sent to OpenRouter and Anthropic, in `ARCHITECTURE.md` and in `/add-papers`, as `docs/responsible-use.md` already asked.
+- **`key_findings` that you wrote** are saved to `$NAV_DIR/replaced-notes/`, with the whole note, before tagging replaces them.
+- **Corrected statements:** the whole digest site is public, not only the curated picks; macOS is not tested; QMD's `embed --collection` was fixed upstream after the version used here.
+
 ### Text that was missing (do this once if your vault is older than December 30, 2026)
 
 **`refetch-fulltext.py --dry-run`, then `refetch-fulltext.py`.** Papers from PubMed Central could lack their introduction, all figure legends and tables. The command fetches them again, saves the old files and keeps your tags and properties. Then run `refetch-fulltext.py --notices` to flag retracted papers. If you never write in your paper notes, also run `refetch-fulltext.py --unedited` once: without it, papers that came from a PDF or a publisher page before this version keep their text, because nothing shows whether you edited it. Changed notes are embedded again, which is billed. If you also need the PaperQA2 rebuild described below, do it after this. See [`vault-pipeline/README.md`](vault-pipeline/README.md#re-fetching-papers-you-already-have).
