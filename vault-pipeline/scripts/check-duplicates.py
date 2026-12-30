@@ -40,7 +40,9 @@ to undo. A file is moved only when all of these hold:
   2. Nothing contradicts that they are one paper: no two files in the group
      have different PMIDs or DOIs, unlike titles, years more than one apart, or
      author lists with no surname in common.
-  3. At least 80% of its text is also in the copy that is kept.
+  3. Its text is also in the copy that is kept: at least 80% of it, with no more
+     than about 50 words' worth missing. The second limit protects a copy to
+     which the user added notes, which can be a small share of a long paper.
 
 Everything else is reported as UNCERTAIN DUPLICATE and left in place. Rule 3 is
 what makes a move safe: a supplement carries the article's DOI, and a page of
@@ -90,6 +92,7 @@ DOI_RE = re.compile(r"10\.\d{4,9}/\S+")
 # PDF, a PDF 56-59% inside the PMC version (which drops references and some
 # tables), a supplement 8% inside its article, two papers in one field under 8%.
 MIN_CONTAINED = 0.8
+MAX_MISSING_RUNS = 50    # real abstracts missed 0 to 21
 MIN_COMPARE_WORDS = 20   # less text than this proves nothing
 MAX_MOVES, MAX_MOVE_SHARE = 5, 0.05
 CITATION_FIELDS = ("pmid", "pmcid", "doi", "title", "authors", "year", "journal",
@@ -186,14 +189,20 @@ def body_words(text: str) -> list[str]:
     return re.findall(r"\w+", re.sub(r"-\s*\n\s*", "", text))   # rejoin split words
 
 
-def contained(part: str, whole: str) -> float:
-    """Share of `part`'s text, as runs of three words, that is also in `whole`."""
+def overlap(part: str, whole: str) -> tuple[float, int]:
+    """How much of `part`'s text, as runs of three words, is also in `whole`:
+    the share that is, and the number of runs that are not."""
     a, b = body_words(part), body_words(whole)
     if len(a) < MIN_COMPARE_WORDS:
-        return 0.0
+        return 0.0, len(a)
     runs = set(zip(b, b[1:], b[2:]))
     mine = list(zip(a, a[1:], a[2:]))
-    return sum(r in runs for r in mine) / len(mine)
+    missing = sum(r not in runs for r in mine)
+    return 1 - missing / len(mine), missing
+
+
+def is_contained(share: float, missing: int) -> bool:
+    return share >= MIN_CONTAINED and missing <= MAX_MISSING_RUNS
 
 
 def details_conflict(fms: list[dict]) -> str | None:
@@ -326,24 +335,23 @@ def print_stats(registry: dict):
     print(f"  Title conflicts:    {title_dupes}")
 
 
-def pick_keeper(paths: list[Path], fms: dict[Path, dict]) -> tuple[Path, dict[Path, float]]:
+def pick_keeper(paths: list[Path], fms: dict[Path, dict]) -> tuple[Path, dict[Path, tuple[float, int]]]:
     """Choose the copy to keep from a group of files for one paper.
 
     Only copies on the group's highest full-text tier can be kept, so JATS is
     never given up for a PDF. Among those, the one that contains the most of the
-    others wins. Returns it, with the share of each other file's text that it
-    contains."""
+    others wins. Returns it, with overlap() of each other file's text in it."""
     tiers = {p: fulltext_tier(fms[p]) for p in paths}
     best = None
     for p in paths:
         if tiers[p] < max(tiers.values()):
             continue
-        shares = {o: contained(fms[o]["body"], fms[p]["body"]) for o in paths if o != p}
-        rank = (sum(v >= MIN_CONTAINED for v in shares.values()), bool(fms[p]["pmid"]),
+        found = {o: overlap(fms[o]["body"], fms[p]["body"]) for o in paths if o != p}
+        rank = (sum(is_contained(*v) for v in found.values()), bool(fms[p]["pmid"]),
                 bool(fms[p]["integrated"]), sum(bool(fms[p][k]) for k in ("doi", "title", "authors", "year")),
                 len(fms[p]["body"].split()))
         if best is None or rank > best[0]:
-            best = (rank, p, shares)
+            best = (rank, p, found)
     return best[1], best[2]
 
 
@@ -408,6 +416,7 @@ def plan_moves(registry: dict) -> tuple[list[tuple[Path, Path, bool, str]], int]
     moves, uncertain = [], 0
     moving: set[Path] = set()      # leaves the vault in this run
     undecided: set[Path] = set()   # reported in this run, so it must stay
+    kept: set[Path] = set()        # another file is moved because this one stays
     gains_pmid: set[Path] = set()  # wait for the next run to match on the new PMID
     for key_type, key_val, paths in find_all_duplicates(registry):
         # A file can be in two groups (say, one PMID and one DOI match).
@@ -421,20 +430,26 @@ def plan_moves(registry: dict) -> tuple[list[tuple[Path, Path, bool, str]], int]
         if conflict:
             reasons, stay = [conflict], paths
         else:
-            keep, shares = pick_keeper(paths, fms)
-            for p, share in shares.items():
+            keep, found = pick_keeper(paths, fms)
+            for p, (share, missing) in found.items():
                 if len(body_words(fms[p]["body"])) < MIN_COMPARE_WORDS:
                     reasons.append(f"{p.name} has too little text to compare")
                 elif share < MIN_CONTAINED:
                     reasons.append(f"only {share:.0%} of the text of {p.name} is in {keep.name}")
+                elif not is_contained(share, missing):
+                    reasons.append(f"about {missing} words of {p.name} are not in {keep.name}; "
+                                   f"they may be your own notes")
                 elif p in undecided:
                     reasons.append(f"{p.name} is also in an uncertain group")
+                elif p in kept:
+                    reasons.append(f"{p.name} is the copy kept for another file in this run")
                 else:
                     carry = bool(fms[p]["pmid"]) and not fms[keep]["pmid"] and keep not in gains_pmid
                     if carry:
                         gains_pmid.add(keep)
                     moves.append((p, keep, carry, f"{share:.0%} of its text is in {keep.name}, {match}"))
                     moving.add(p)
+                    kept.add(keep)
                     continue
                 stay.append(p)
             if stay:
