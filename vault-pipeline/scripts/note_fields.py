@@ -26,27 +26,27 @@ def parse_fields(fm_text: str) -> dict:
     Only top-level keys count: an indented `pmid:` belongs to something else,
     such as an entry in a list of related papers. A PMID or DOI that does not
     look like one (0, unknown, N/A, a leftover template comment) is no ID at
-    all. `authors` is a list, from either [a, b] or `- a` lines."""
+    all. `authors` and `tags` are lists, from either [a, b] or `- a` lines."""
     fm = {
         "pmid": None, "doi": None, "type": None, "title": None,
         "full_text": False, "enrichment_status": None, "integrated": None,
-        "year": None, "authors": [],
+        "year": None, "authors": [], "tags": [],
     }
     key = None
     for line in fm_text.splitlines():
         item = re.match(r"\s*-\s+(.*)", line)
         if item:
-            if key == "authors":
-                fm["authors"].append(scalar(item.group(1)))
+            if key in ("authors", "tags"):
+                fm[key].append(scalar(item.group(1)))
             continue
         m = re.match(r"([A-Za-z_][\w-]*):(?:\s+(.*))?$", line)
         if not m:
             continue
         key, raw = m.group(1).lower(), (m.group(2) or "").strip()
-        if key == "authors":
+        if key in ("authors", "tags"):
             inner = raw[1:raw.rfind("]")] if raw.startswith("[") and "]" in raw else raw
             names = re.findall(r""""[^"]*"|'[^']*'|[^,]+""", inner)
-            fm["authors"] = [n for n in map(scalar, names) if n]
+            fm[key] = [n for n in map(scalar, names) if n]
         elif key == "full_text":
             fm[key] = scalar(raw).lower() in ("true", "yes", "1")
         elif key in fm:

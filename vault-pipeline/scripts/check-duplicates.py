@@ -53,8 +53,8 @@ a moved paper is a loss.
 The copy to keep is chosen among those on the highest full-text tier
 (fulltext_tier.py): the one that contains the most of the others, then PMID,
 integrated, how many of DOI, title, authors and year are filled in, and word
-count. File names play no part. If it has no PMID, it takes over the
-PMID and the citation fields it lacks from the copy that is moved.
+count. File names play no part. It takes over what its header lacks from the
+copy that is moved: the PMID, tags, key findings and any property of your own.
 
 If one run would move more than 5 files and more than 5% of the vault, nothing
 is moved and the script exits 1: that is what bad metadata looks like. Check the
@@ -68,6 +68,7 @@ noisy Docling-extracted title at first; only after enrichment cleans the title
 can a title match against an existing canonical copy succeed.
 """
 
+import json
 import os
 import re
 import shutil
@@ -93,8 +94,8 @@ MIN_CONTAINED = 0.8
 MAX_MISSING_RUNS = 50    # real abstracts missed 0 to 21
 MIN_COMPARE_WORDS = 20   # less text than this proves nothing
 MAX_MOVES, MAX_MOVE_SHARE = 5, 0.05
-CITATION_FIELDS = ("pmid", "pmcid", "doi", "title", "authors", "year", "journal",
-                   "volume", "issue", "pages")
+# These describe one file's text, not the paper, so they are never carried over
+ABOUT_THE_FILE = ("full_text", "enrichment_status", "status", "type")
 
 
 def parse_frontmatter(path: Path) -> dict:
@@ -286,34 +287,45 @@ def frontmatter_block(fm_text: str, key: str) -> str | None:
     return m.group(0) if m and m.group(1).strip() not in ("", '""', "''", "[]", "null", "~") else None
 
 
-def carry_citation(keep: Path, source: Path) -> list[str]:
-    """Fill the citation fields that `keep` lacks from `source`, whose PMID it
-    is about to take over. Fields that `keep` already has are not touched, and
-    neither are bytes that are not UTF-8."""
+def merged_header(keep: Path, source: Path) -> tuple[str, str, list[str]]:
+    """What the header of `keep` becomes when `source` is moved out of the vault:
+    (header, body, names of what was added). Nothing that `keep` has is changed.
+    It gets every field it lacks (the PMID, tags, key findings, `integrated`,
+    the user's own properties), the tags it does not have yet, and comments.
+    Bytes that are not UTF-8 are left as they are."""
     text = keep.read_text(encoding="utf-8", errors="surrogateescape")
     m = FRONTMATTER_RE.match(text)
     src = FRONTMATTER_RE.match(source.read_text(encoding="utf-8", errors="replace")).group(1)
-    fm, carried = m.group(1), []
+    fm, added = m.group(1), []
     have, offered = parse_fields(fm), parse_fields(src)
 
     def put(key: str, block: str) -> None:
         nonlocal fm
-        fm = re.sub(rf"^{key}:.*(?:\n(?:[ \t]+|- ).*)*\n?", "", fm, flags=re.MULTILINE).rstrip("\n")
+        fm = re.sub(rf"^{re.escape(key)}:.*(?:\n(?:[ \t]+|- ).*)*\n?", "", fm, flags=re.MULTILINE).rstrip("\n")
         fm += "\n" + block
 
-    for key in CITATION_FIELDS:
+    for key in dict.fromkeys(re.findall(r"(?m)^([A-Za-z_][\w -]*):(?:\s|$)", src)):
+        if key in ABOUT_THE_FILE:
+            continue
         if key in ("pmid", "doi"):   # a placeholder counts as missing
             missing, block = not have[key], offered[key] and f"{key}: {offered[key]}"
+        elif key == "tags" and have["tags"]:
+            known = {t.lower() for t in have["tags"]}
+            new = [t for t in offered["tags"] if t.lower() not in known]
+            missing, block = bool(new), "tags: [" + ", ".join(json.dumps(t, ensure_ascii=False) for t in have["tags"] + new) + "]"
         else:
             missing, block = not frontmatter_block(fm, key), frontmatter_block(src, key)
         if missing and block:
             put(key, block)
-            carried.append(key)
+            added.append(key)
+    comments = [c for c in re.findall(r"(?m)^#.*$", src) if c not in fm.split("\n")]
+    if comments:
+        fm = fm.rstrip("\n") + "\n" + "\n".join(comments)
+        added.append("comments")
     # "failed" means PubMed had no match, which is no longer true.
-    if have["enrichment_status"] in (None, "failed"):
+    if "pmid" in added and have["enrichment_status"] in (None, "failed"):
         put("enrichment_status", "enrichment_status: pubmed")
-    write_text(keep, "---\n" + fm + "\n---" + text[m.end():], errors="surrogateescape")
-    return carried
+    return fm, text[m.end():], added
 
 
 def move_out(victim: Path) -> Path:
@@ -333,11 +345,11 @@ def move_out(victim: Path) -> Path:
     return dest
 
 
-def plan_moves(registry: dict) -> tuple[list[tuple[Path, Path, bool, str]], int]:
+def plan_moves(registry: dict) -> tuple[list[tuple[Path, Path, str]], int]:
     """Decide what to do with every duplicate group, without changing anything.
 
-    Prints the uncertain ones. Returns the moves as (file, kept copy, whether
-    the kept copy takes over its PMID, reason) and the number of uncertain groups."""
+    Prints the uncertain ones. Returns the moves as (file, kept copy,
+    reason) and the number of uncertain groups."""
     moves, uncertain = [], 0
     moving: set[Path] = set()      # leaves the vault in this run
     undecided: set[Path] = set()   # reported in this run, so it must stay
@@ -369,10 +381,9 @@ def plan_moves(registry: dict) -> tuple[list[tuple[Path, Path, bool, str]], int]
                 elif p in kept:
                     reasons.append(f"{p.name} is the copy kept for another file in this run")
                 else:
-                    carry = bool(fms[p]["pmid"]) and not fms[keep]["pmid"] and keep not in gains_pmid
-                    if carry:
+                    if fms[p]["pmid"] and not fms[keep]["pmid"]:
                         gains_pmid.add(keep)
-                    moves.append((p, keep, carry, f"{share:.0%} of its text is in {keep.name}, {match}"))
+                    moves.append((p, keep, f"{share:.0%} of its text is in {keep.name}, {match}"))
                     moving.add(p)
                     kept.add(keep)
                     continue
@@ -400,10 +411,11 @@ def auto_resolve_duplicates(registry: dict, dry_run: bool = False, allow_many: b
 
     too_many = len(moves) > MAX_MOVES and len(moves) > MAX_MOVE_SHARE * registry["papers"] and not allow_many
     if dry_run:
-        for victim, keep, carry, why in moves:
+        for victim, keep, why in moves:
             print(f"  WOULD MOVE DUPLICATE: {victim.name} -> {REMOVED_DIR}  ({why})")
-            if carry:
-                print(f"  WOULD COPY its PMID and missing citation fields to {keep.name}")
+            added = merged_header(keep, victim)[2]
+            if added:
+                print(f"  WOULD COPY to {keep.name}: {', '.join(added)}")
     if too_many:
         print(f"ERROR: {len(moves)} of {registry['papers']} papers look like duplicates, which is unusually many. "
               f"Nothing was moved. Check the list with --auto-resolve --dry-run; if it is right, run "
@@ -413,10 +425,12 @@ def auto_resolve_duplicates(registry: dict, dry_run: bool = False, allow_many: b
         return 0
 
     moved = failed = 0
-    for victim, keep, carry, why in moves:
+    for victim, keep, why in moves:
         try:
-            if carry:
-                print(f"  COPIED {', '.join(carry_citation(keep, victim))}: {victim.name} -> {keep.name}")
+            header, body, added = merged_header(keep, victim)
+            if added:
+                write_text(keep, f"---\n{header}\n---{body}", errors="surrogateescape")
+                print(f"  COPIED {', '.join(added)}: {victim.name} -> {keep.name}")
             print(f"  MOVED DUPLICATE: {victim.name} -> {move_out(victim)}  ({why})")
             moved += 1
         except OSError as e:
