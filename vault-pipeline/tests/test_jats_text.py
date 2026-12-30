@@ -171,6 +171,19 @@ class Converter(unittest.TestCase):
         self.assertIn("[Data and analyses left out: 10,504 words. See the original paper.]",
                       convert("<p>Text.</p>", after=back.format("word " * 10_500)))
 
+    def test_figures_and_tables_in_a_section_at_the_end(self):   # author manuscripts
+        for title in ("Figures", "Figures and Tables", "FIGURE LEGENDS", "Tables"):
+            with self.subTest(title):
+                md = convert("<sec><title>Results</title><p>Text.</p></sec>", after=(
+                    f"<back><ack><p>Thanks.</p></ack><sec><title>{title}</title>"
+                    "<fig><label>Figure 1</label><caption><p>The legend.</p></caption><graphic/></fig>"
+                    "<table-wrap><label>Table 1</label><caption><p>Doses.</p></caption><table><thead><tr><th>Dose</th>"
+                    "<th>Weight</th></tr></thead><tbody><tr><td>10 mg</td><td>251</td></tr></tbody></table></table-wrap>"
+                    "</sec></back>"))
+                self.assertIn(f"## {title}\n\n**Figure 1** The legend.\n\n**Table 1** Doses.\n\n"
+                              "| Dose | Weight |\n| --- | --- |\n| 10 mg | 251 |", md)
+                self.assertTrue(md.endswith("[Left out from the end of the paper: Acknowledgements.]"), md)
+
     def test_lists_boxes_and_appendix(self):
         md = convert("<p>Aims:<list><list-item><p>one</p><list><list-item><p>inner</p></list-item></list></list-item>"
                      "<list-item><p>two</p></list-item></list>as said.</p>"
