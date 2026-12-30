@@ -148,7 +148,7 @@ If all of these produced output, the install works. Three papers are too few for
 
 ## Step 6: Real vault
 
-> **Keep your own notes in a separate file.** The nightly run can replace the text of a paper file, for example when full text appears for a paper that had only an abstract. Anything you wrote in that text goes with it. The previous version is saved to `$NAV_DIR/replaced-notes/` first (the log gives the path), but nothing puts your notes back for you. In the properties at the top, your own tags are kept, but `key_findings` is rewritten when a paper is tagged. Enrichment and upgrades also drop comments and empty properties from that header, and join text that runs over several lines into one line.
+> **Keep your own notes outside `VAULT_DIR`.** The nightly run treats every Markdown file there that has a property header as a paper: it adds tags and other properties, can replace a short title, and sends the text to the model services. It can also replace the text of a paper file, for example when full text appears for a paper that had only an abstract. Anything you wrote in that text goes with it. The previous version is saved to `$NAV_DIR/replaced-notes/` first (the log gives the path), but nothing puts your notes back for you. In the properties at the top, your own tags are kept, but `key_findings` is rewritten when a paper is tagged. Enrichment and upgrades also drop comments and empty properties from that header, and join text that runs over several lines into one line.
 
 Three intake paths. Pick whichever fits how you already work:
 
