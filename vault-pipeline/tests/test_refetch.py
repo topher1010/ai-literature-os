@@ -41,7 +41,7 @@ class Refetch(SandboxCase):
             "tags": "\n  - mine  # a comment", "my_field": "kept", **fields})
 
     def run_it(self, *args):
-        def get(url, params=None):
+        def get(url, params=None, *waits):
             if (params or {}).get("db") == "pubmed":
                 return "<PubmedArticleSet>" + "".join(PUBMED.format(p, "<PublicationType>Retracted Publication</PublicationType>" * (p == "2"))
                                        for p in params["id"].split(",")) + "</PubmedArticleSet>"
@@ -121,6 +121,62 @@ class Refetch(SandboxCase):
         out, code = self.run_it("--limit", "1")
         self.assertEqual(code, 0, out)
         self.assertIn("no full text: 1", out)
+
+    ABSTRACT_ONLY = "<article><front><article-meta><abstract><p>Only this.</p></abstract></article-meta></front></article>"
+
+    def test_a_cached_file_without_full_text_is_not_used(self):
+        cache = self.nav / "refetch-cache"
+        cache.mkdir()
+        for n, content in ((1, self.ABSTRACT_ONLY), (2, "<html>Service unavailable")):
+            with self.subTest(content[:10]):
+                (cache / f"PMC{n}.xml").write_text(content)
+                out, code = self.run_it("--again", f"P{n}.md")
+                self.assertEqual((self.asked.pop(), code), (str(n), 0), out)
+                self.assertIn(f"intro{n}word5 ", (self.vault / f"P{n}.md").read_text())
+
+    def outage(self, *args, pmc=None, backup=None):
+        """`pmc` and `backup` say what each server does with a PMC number: return a text, or raise."""
+        asked = {"pmc": [], "backup": []}
+
+        def get(url, params=None, *waits):
+            if (params or {}).get("db") == "pubmed":
+                return "<PubmedArticleSet></PubmedArticleSet>"
+            which = "pmc" if params else "backup"
+            n = int(params["id"] if params else url.split("/")[-2][3:])
+            asked[which].append(n)
+            answer = (pmc if params else backup)(n)
+            if answer is None:
+                raise no_answer("HTTP Error 500")
+            return answer
+        no_answer = type("NoAnswer", (Exception,), {})
+        out, code = self.run_inside("refetch-fulltext.py", *args, get=get, NoAnswer=no_answer)
+        return out, code, asked
+
+    def test_pmcs_answer_counts_when_only_the_backup_is_down(self):
+        for n in range(4, 13):
+            self.old(n)
+        for name, broken in (("no answer", None), ("an error page", "<html>down</html>")):
+            with self.subTest(name):
+                (self.nav / "_refetch.json").unlink(missing_ok=True)
+                out, code, asked = self.outage(pmc=lambda n: article(12) if n == 12 else self.ABSTRACT_ONLY,
+                                               backup=lambda n: broken)
+                self.assertEqual((code, len(asked["pmc"]), len(asked["backup"])), (0, 12, 3), out)
+                self.assertIn("no full text at PMC, Europe PMC silent: 11", out)
+                self.assertIn("intro12word5 ", (self.vault / "P12.md").read_text())
+        self.assertIn("0 papers from PMC to do, 12 already done", self.outage()[0])
+
+    def test_an_outage_of_pmc_is_no_answer_whatever_the_backup_says(self):
+        for n in range(4, 13):
+            self.old(n)
+        for name, backup in (("backup down too", lambda n: None), ("backup has only the abstract", lambda n: self.ABSTRACT_ONLY)):
+            with self.subTest(name):
+                out, code, asked = self.outage(pmc=lambda n: None, backup=backup)
+                self.assertEqual((code, len(asked["pmc"])), (1, 5), out)
+                self.assertIn("Stopped after 5 failures in a row", out)
+                self.assertFalse((self.nav / "_refetch.json").exists())
+        out, code, _ = self.outage("--limit", "1", pmc=lambda n: None, backup=article)   # the backup has the text
+        self.assertEqual(code, 0, out)
+        self.assertIn("updated: 1", out)
 
     def test_notices_only(self):
         pdf = self.note("Pdf.md", "Text of a PDF.", pmid=2, enrichment_status="pubmed", full_text="true", type="letter")

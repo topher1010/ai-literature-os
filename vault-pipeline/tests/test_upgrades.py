@@ -1,7 +1,10 @@
 """A text upgrade never loses content, and a paper whose lookup failed is tried
 again even when its PMC number is known."""
 import importlib.util
+import io
+import json
 import unittest
+from urllib.error import HTTPError
 
 from sandbox import SandboxCase
 
@@ -67,6 +70,27 @@ class Retries(SandboxCase):
                                  fetch_pmc_text=lambda p: asked.append(p) or self.NEW)
         self.assertEqual(asked, ["PMC1"], out)
         self.assertIn("fullword1 ", note.read_text())
+
+    @unittest.skipUnless(HAS_YAML, "needs PyYAML")
+    def test_closed_papers_do_not_take_every_slot_when_the_backup_is_down(self):
+        closed = "<article><front><article-meta><abstract><p>The abstract.</p></abstract></article-meta></front></article>"
+        times = self.nav / "_last-checked.json"
+        names = [f"P{n}.md" for n in range(1, 5)]
+        for status in ("abstract-only", "publisher-html"):
+            for pmc, counts in ((200, True), (500, False), (403, False), (429, False)):
+                with self.subTest(status, pmc=pmc):
+                    for n, name in enumerate(names, 1):
+                        self.note(name, "The abstract.", pmid=n, pmcid=f"PMC{n}", enrichment_status=status, full_text="false")
+                    times.unlink(missing_ok=True)
+
+                    def urlopen(url, timeout=None):
+                        if "europepmc" in url or pmc != 200:
+                            raise HTTPError(url, 500 if "europepmc" in url else pmc, "down", {}, None)
+                        return io.BytesIO(closed.encode())
+                    for night in (1, 2):
+                        out, _ = self.run_inside("upgrade-stubs.py", "--all", "--batch", "2", RATE_LIMIT_DELAY=0, urlopen=urlopen)
+                    checked = sorted(json.loads(times.read_text())["upgrade-stubs"]) if times.exists() else []
+                    self.assertEqual(checked, names if counts else [], out)
 
     def test_adding_the_paper_again_retries_too(self):
         note = self.note("P.md", "The abstract.", pmid=1, pmcid="PMC1", tags='["mine"]',

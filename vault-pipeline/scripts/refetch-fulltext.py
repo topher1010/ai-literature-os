@@ -90,12 +90,20 @@ class NoAnswer(Exception):
     (an error page, an empty reply), as opposed to "there is nothing"."""
 
 
-def get(url, params=None):
+class OnlyBackupSilent(Exception):
+    """PMC said that it has no full text, and Europe PMC, the backup, is down."""
+
+
+MAX_BACKUP_FAILURES = 3
+_backup_failures = 0   # in a row; then Europe PMC is not asked again in this run
+
+
+def get(url, params=None, waits=WAITS):
     """The answer as text, or None for a 404."""
     if params:
         key = os.environ.get("NCBI_API_KEY")
         url += "?" + urlencode({**params, **({"api_key": key} if key else {})})
-    for wait in (*WAITS, None):
+    for wait in (*waits, None):
         time.sleep(DELAY)
         try:
             with urlopen(Request(url, headers={"User-Agent": "ai-literature-os/1.0"}), timeout=90) as r:
@@ -111,24 +119,52 @@ def get(url, params=None):
 
 def new_text(pmcid):
     """The paper's full text as Markdown, or None if both servers say that they
-    have none. Raises NoAnswer if one of them said nothing usable."""
+    have none. Raises NoAnswer if PMC said nothing usable (and Europe PMC does
+    not have the text), and OnlyBackupSilent if PMC has none and Europe PMC does
+    not answer."""
+    global _backup_failures
     cached = CACHE / f"{pmcid}.xml"
     if cached.exists() and time.time() - cached.stat().st_mtime < CACHE_DAYS * 86400:
-        return jats_to_markdown(article_root(cached.read_text(encoding="utf-8")))
-    problems = []
-    for url, params in ((EUTILS, {"db": "pmc", "id": pmcid[3:], "retmode": "xml"}), (f"{EPMC}/{pmcid}/fullTextXML", None)):
         try:
-            xml = get(url, params)
-            text = jats_to_markdown(article_root(xml)) if xml is not None else None
-        except (NoAnswer, ValueError) as e:
-            problems.append(f"{url.split('/')[2]}: {e}")
-            continue
-        if is_full_text(text):
-            CACHE.mkdir(parents=True, exist_ok=True)
-            write_text(cached, xml)
+            text = jats_to_markdown(article_root(cached.read_text(encoding="utf-8")))
+        except ValueError:
+            text = None
+        if is_full_text(text):   # anything else is not used, whoever put it there
             return text
-    if problems:
-        raise NoAnswer("; ".join(problems))
+
+    def ask(url, params=None, waits=WAITS):
+        """The full text from one server, or None if it has none."""
+        xml = get(url, params, waits)
+        text = jats_to_markdown(article_root(xml)) if xml is not None else None
+        if not is_full_text(text):
+            return None
+        CACHE.mkdir(parents=True, exist_ok=True)
+        write_text(cached, xml)
+        return text
+
+    pmc_problem = None
+    try:
+        text = ask(EUTILS, {"db": "pmc", "id": pmcid[3:], "retmode": "xml"})
+        if text:
+            return text
+    except (NoAnswer, ValueError) as e:
+        pmc_problem = f"PMC: {e}"
+
+    if _backup_failures >= MAX_BACKUP_FAILURES:
+        backup_problem = "Europe PMC: not asked, it is down"
+    else:
+        try:   # once is enough when PMC has answered
+            text = ask(f"{EPMC}/{pmcid}/fullTextXML", waits=WAITS if pmc_problem else ())
+            _backup_failures, backup_problem = 0, None
+            if text:
+                return text
+        except (NoAnswer, ValueError) as e:
+            _backup_failures += 1
+            backup_problem = f"Europe PMC: {e}"
+    if pmc_problem:
+        raise NoAnswer("; ".join(filter(None, (pmc_problem, backup_problem))))
+    if backup_problem:
+        raise OnlyBackupSilent(backup_problem)
     return None
 
 
@@ -309,7 +345,11 @@ def one_paper(path, header, body, fields, record, pmcid, dry_run):
     if not re.fullmatch(r"PMC\d+", pmcid):
         print("    no PMC number; left as it is")
         return "no PMC number"
-    new = new_text(pmcid)
+    try:
+        new = new_text(pmcid)
+    except OnlyBackupSilent as e:
+        print(f"    PMC has no full text for it now; left as it is ({e})")
+        return "no full text at PMC, Europe PMC silent"
     if not new:
         print("    PMC has no full text for it now; left as it is")
         return "no full text"
