@@ -253,9 +253,10 @@ def build_vault_doi_index():
         if md.name.startswith("_"):
             continue
         try:
-            with open(md, "r", encoding="utf-8", errors="replace") as f:
-                head = f.read(4096)
-            fm_match = re.match(r'^---\n(.*?)\n---', head, re.DOTALL)
+            # The whole file: a long author list or key findings can push the
+            # end of the frontmatter past any fixed limit.
+            text = md.read_text(encoding="utf-8", errors="replace")
+            fm_match = re.match(r'^---\n(.*?)\n---', text, re.DOTALL)
             if not fm_match:
                 continue
             fm = fm_match.group(1)

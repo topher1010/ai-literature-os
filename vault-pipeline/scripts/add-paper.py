@@ -1180,10 +1180,11 @@ def _inferred_doi_confirmed(doi, url, html, fm_inner):
 def _is_abstract_only_stub(path):
     """True when the vault file's frontmatter says enrichment_status: abstract-only."""
     try:
-        head = path.read_text(encoding="utf-8", errors="replace")[:4000]
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return re.search(r'(?m)^enrichment_status:\s*"?abstract-only"?\s*$', head) is not None
+    m = re.match(r'^---\n(.*?)\n---', text, re.DOTALL)
+    return bool(m and re.search(r'(?m)^enrichment_status:\s*"?abstract-only"?\s*$', m.group(1)))
 
 
 def _free_path(filename, suffix):

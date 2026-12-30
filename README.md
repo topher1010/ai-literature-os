@@ -74,7 +74,7 @@ A detailed diagram and the pipeline's hard rules are in [`ARCHITECTURE.md`](ARCH
 
 ## Lessons learned
 
-[`docs/lessons-learned.md`](docs/lessons-learned.md) is the personal part of the repo. From April to December 2026 Chris kept a log of everything that broke while this system ran unattended; the page is what that log taught, from failures that make no noise to fixes that were not fixes.
+[`docs/lessons-learned.md`](docs/lessons-learned.md) is the personal part of the repo. Chris kept a log of everything that broke while this system ran unattended; the page is what that log taught, from failures that make no noise to fixes that were not fixes.
 
 The code was ported from a private system that runs unattended. The public history starts with v0.2.0 in May 2026, and most later work arrived in one large port on 2026-12-05, so the commit dates do not show how long the code has been in use.
 
@@ -85,7 +85,7 @@ No keys, network, database or packages to install. The digest needs Node 24; the
 ```bash
 (cd research-digest/pipeline && npm test)              # 155 tests
 (cd research-digest/frontend && npm test)              # 95 tests
-python3 -m unittest discover -s vault-pipeline/tests   # 61 tests
+python3 -m unittest discover -s vault-pipeline/tests   # 64 tests
 ```
 
 The Python tests run the real scripts on a made-up vault in a temporary folder. They cover dry runs, the duplicate check, safe writes and saved copies, failure reporting and the PaperQA2 index, not the whole pipeline. Without PyYAML, numpy or beautifulsoup4, the tests that need them are skipped and say so.

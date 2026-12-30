@@ -21,7 +21,8 @@ as true, null or yes. Inside a flow list ([a, b]) an item must contain none of
 
 Per key, as before: title and key_findings items are always quoted; authors
 and subtopics items are bare when simple; tags and any other list items are
-always quoted; related_papers items are written as they come (legacy field).
+always quoted; related_papers items (legacy field, which a user may fill with
+links) are bare when simple, and a single text value is kept as one.
 """
 
 import datetime
@@ -107,7 +108,9 @@ def append_field(lines, key, val):
                 if key == "key_findings":
                     lines.append(f"  - {quoted(item)}")
                 else:
-                    lines.append(f"  - {item}")
+                    lines.append(f"  - {yaml_scalar(item) if isinstance(item, str) else item}")
+        elif key == "related_papers" and isinstance(val, str) and val.strip():
+            lines.append(f"{key}: {yaml_scalar(val)}")
         else:
             lines.append(f"{key}: []")
     elif isinstance(val, bool):
