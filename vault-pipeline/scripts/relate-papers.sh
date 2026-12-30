@@ -12,8 +12,10 @@
 # and stays out of the search-stack scan path.
 #
 # Usage:
-#   relate-papers.sh                  # Update sidecar (skip entries already present)
-#   relate-papers.sh --force          # Recompute every entry
+#   relate-papers.sh                  # Recompute every entry, so deleted papers drop out
+#                                     # and new ones appear in older papers' lists
+#   relate-papers.sh --force          # Same, and overwrite even if the result would be
+#                                     # under half the size of a sidecar of 100+ entries
 #   relate-papers.sh --dry-run        # Print results without writing
 #   relate-papers.sh --min-score S    # Minimum similarity score (default: 0.83)
 #   relate-papers.sh --max N          # Maximum neighbors per paper (default: 30)
@@ -154,9 +156,11 @@ for f in VAULT_DIR.iterdir():
     if f.suffix == '.md' and not f.name.startswith('_'):
         vault_files[normalize_name(f.name)] = f
 
-# --- Step 4: Load existing sidecar (for incremental updates) ---
+# --- Step 4: Load existing sidecar (only for the shrink guard in step 6) ---
+# Entries are never reused: the full similarity matrix is computed above anyway,
+# and a reused list keeps deleted papers and misses new ones.
 existing = {}
-if not FORCE and SIDECAR_PATH.exists():
+if SIDECAR_PATH.exists():
     try:
         existing = json.loads(SIDECAR_PATH.read_text(encoding='utf-8'))
     except (json.JSONDecodeError, OSError):
@@ -164,7 +168,7 @@ if not FORCE and SIDECAR_PATH.exists():
 
 # --- Step 5: Compute neighbors and build sidecar data ---
 sidecar = {}
-computed = reused = no_file = 0
+computed = no_file = 0
 neighbor_counts = []
 
 for i, path in enumerate(paths):
@@ -174,11 +178,6 @@ for i, path in enumerate(paths):
         continue
 
     fname = filepath.name
-
-    if not FORCE and fname in existing:
-        sidecar[fname] = existing[fname]
-        reused += 1
-        continue
 
     scores = sim[i]
     above = np.where(scores >= MIN_SCORE)[0]
@@ -207,7 +206,7 @@ for i, path in enumerate(paths):
 # clobbering a 1,000-entry sidecar with that would silently corrupt the
 # navigation layer. Refuse the overwrite, exit non-zero, and preserve the
 # existing sidecar so the cron run flags the problem.
-if not DRY_RUN and existing:
+if not DRY_RUN and not FORCE and existing:
     new_count = len(sidecar)
     old_count = len(existing)
     if old_count >= 100 and new_count < 0.5 * old_count:
@@ -215,7 +214,8 @@ if not DRY_RUN and existing:
             f"  REFUSING to overwrite {SIDECAR_PATH.name}: existing has "
             f"{old_count} entries, new computation only {new_count} "
             f"({new_count/old_count*100:.0f}%). Existing sidecar preserved. "
-            f"Investigate vec0 vs content_vectors mismatch before re-running.",
+            f"Investigate vec0 vs content_vectors mismatch before re-running; "
+            f"--force overwrites it.",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -225,7 +225,7 @@ if not DRY_RUN:
 
 action = "Would write" if DRY_RUN else "Wrote"
 print(f"\n  {action}: {SIDECAR_PATH.name} ({len(sidecar)} entries)")
-print(f"  Computed: {computed}, Reused from cache: {reused}")
+print(f"  Computed: {computed}")
 if no_file:
     print(f"  Missing vault files: {no_file}")
 if neighbor_counts:

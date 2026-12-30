@@ -510,7 +510,7 @@ Slow-burn risks the user should not have to remember. Keep it short. Default to 
 
 #### 9a. PaperQA2 index cruft
 
-`paperqa-index.py` re-adds changed papers without removing their old chunks, so the index slowly accumulates stale chunks until a full rebuild.
+`paperqa-index.py` removes deleted papers and the old text of changed ones. An index built before it recorded document keys (sidecar entries without a `dockey`) can still hold stale text; the script then logs an `ERROR` asking for one `--rebuild`. Repeat that request in the report until it is done.
 
 **There is no elapsed-time rebuild schedule. Never compute or report "days since last rebuild."** A day counter on one install escalated to "108 days overdue" while the real cruft metric was flat. Measure the trigger instead: index size per paper against the baseline recorded right after the last rebuild (`PQA_BASELINE_KB_PER_PAPER`), and indexed-versus-actual drift.
 

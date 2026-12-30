@@ -8,19 +8,31 @@ Only the embedding API (OpenRouter/Gemini) is called during indexing.
 
 Incremental mode (default): loads the existing index and only embeds papers
 not already present, or whose body text has changed since the last index run.
-Tracks state in a sidecar JSON file (filename -> sha256 of body text) so we
-don't have to introspect PaperQA2 internals.
+The old text of a changed paper, and the text of a paper that is no longer in
+the vault, are removed from the index, so an answer cannot cite them.
+
+State lives in a sidecar JSON file, indexed-files.json:
+    {file name: {"body": sha256 of the body text, "dockey": PaperQA2 key}}
+The key is the md5 of the whole file when it was indexed, which is also
+PaperQA2's own default. Sidecars written before the key was recorded hold only
+the body hash. Keys are filled in where the file has not changed since; for the
+rest the index cannot tell stale text from current text, and the run reports an
+ERROR if there is any. One --rebuild fixes that for good.
 
 Body-only hashing avoids re-indexing on pure frontmatter edits (integration
 tags, etc.); a real body change from upgrade-stubs.py / upgrade-preprints.py
 shifts the hash and forces re-index.
 
-Pass --rebuild to force a full re-index from scratch. Run periodically
-(monthly, or after large imports) to clean up duplicate chunks left by
-re-indexing changed papers.
+Pass --rebuild to force a full re-index from scratch. It embeds every paper
+again, which is billed.
 
-Exit code: 0 when every paper that needed indexing was indexed, 1 when any
-failed (the others are still saved, and the failed ones are retried next run).
+If the vault looks empty, or more than half of an index of 100 or more papers
+would be removed, nothing is changed: an unmounted or wrong VAULT_DIR looks
+exactly like that. Use --rebuild if the papers really are gone.
+
+Exit code: 0 when the index matches the vault, 1 when a paper could not be
+indexed (the others are still saved, and it is retried next run), when stale
+text could not be removed, or when the run refused to remove papers.
 
 Required env: VAULT_DIR, OPENROUTER_API_KEY.
 Optional env:
@@ -123,21 +135,46 @@ def body_hash(path: Path) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
 
-def load_index_sidecar() -> dict[str, str]:
+def file_key(path: Path) -> str:
+    """PaperQA2's default document key: md5 of the file's bytes."""
+    return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
+
+
+def load_index_sidecar() -> dict[str, dict]:
     if not INDEXED_FILES.exists():
         return {}
     raw = json.loads(INDEXED_FILES.read_text())
     if isinstance(raw, dict):
-        return raw
+        # Older sidecars map the name straight to the body hash.
+        return {name: v if isinstance(v, dict) else {"body": v, "dockey": None}
+                for name, v in raw.items()}
     if isinstance(raw, list):
         print(f"  Migrating legacy flat-list sidecar ({len(raw)} entries) to hash map...")
-        migrated: dict[str, str] = {}
+        migrated: dict[str, dict] = {}
         for fname in raw:
             p = VAULT_DIR / fname
             if p.exists():
-                migrated[fname] = body_hash(p)
+                migrated[fname] = {"body": body_hash(p), "dockey": None}
         return migrated
     return {}
+
+
+def remove_stale(docs, indexed: dict[str, dict], superseded: set[str]) -> tuple[int, int]:
+    """Drop documents that no longer belong to a paper in the vault.
+
+    `superseded` holds the keys of papers that were deleted or re-indexed in
+    this run. Returns (documents removed, documents known to be stale that
+    could not be identified)."""
+    in_use = {e["dockey"] for e in indexed.values() if e["dockey"]}
+    unowned = set(docs.docs) - in_use
+    unknown = sum(1 for e in indexed.values() if not e["dockey"])
+    # With every paper's key known, whatever is left over is stale. Otherwise
+    # some of it belongs to papers whose key was never recorded.
+    stale = unowned if unknown == 0 else unowned & superseded
+    for key in stale:
+        # By docname, not dockey: only that path also frees the citation name.
+        docs.delete(docname=docs.docs[key].docname)
+    return len(stale), max(0, len(unowned - stale) - unknown)
 
 
 def make_citation(meta: dict, filename: str) -> str:
@@ -175,36 +212,50 @@ async def build_index() -> int:
     print(f"Index: {INDEX_FILE}")
 
     docs = Docs()
-    indexed_hashes: dict[str, str] = {}
+    indexed: dict[str, dict] = {}
 
     if not rebuild and INDEX_FILE.exists() and INDEXED_FILES.exists():
         print("Loading existing index...")
         try:
             with open(INDEX_FILE, "rb") as f:
                 docs = pickle.load(f)  # noqa: S301
-            indexed_hashes = load_index_sidecar()
-            print(f"  Loaded: {len(indexed_hashes)} papers already indexed")
+            indexed = load_index_sidecar()
+            print(f"  Loaded: {len(indexed)} papers already indexed")
         except Exception as e:
             print(f"  WARNING: could not load existing index ({e}), rebuilding from scratch")
             docs = Docs()
-            indexed_hashes = {}
+            indexed = {}
     elif rebuild:
         print("--rebuild: starting from scratch")
     else:
         print("No existing index found, building from scratch")
 
+    changed = False  # save only when there is something to save
     to_index: list[tuple[Path, str, str]] = []
     for p in papers:
         current = body_hash(p)
-        prior = indexed_hashes.get(p.name)
+        prior = indexed.get(p.name)
         if prior is None:
             to_index.append((p, current, "new"))
-        elif prior != current:
+        elif prior["body"] != current:
             to_index.append((p, current, "changed"))
+        elif not prior["dockey"] and file_key(p) in docs.docs:
+            prior["dockey"] = file_key(p)
+            changed = True
 
-    if not to_index:
-        print("All papers already indexed at current body hash, nothing to do.")
-        return 0
+    names = {p.name for p in papers}
+    gone = [name for name in indexed if name not in names]
+    if gone and (not papers or (len(indexed) >= 100 and len(gone) * 2 > len(indexed))):
+        really = "run --rebuild" if papers else f"delete {INDEX_DIR}"
+        print(f"ERROR: {len(gone)} of {len(indexed)} indexed papers are not in {VAULT_DIR}. "
+              f"Index left unchanged. Check VAULT_DIR; if the papers really are gone, {really}.")
+        return 1
+
+    superseded: set[str] = set()
+    for name in gone:
+        superseded.add(indexed.pop(name)["dockey"])
+        print(f"GONE {name}")
+        changed = True
 
     new_count = sum(1 for _, _, r in to_index if r == "new")
     changed_count = sum(1 for _, _, r in to_index if r == "changed")
@@ -218,33 +269,52 @@ async def build_index() -> int:
         tag = "NEW " if reason == "new" else "CHGD"
         print(f"[{i:3d}/{len(to_index)}] {tag} {paper_path.name[:60]}")
         try:
+            key = file_key(paper_path)
             await docs.aadd(
                 paper_path,
                 citation=citation,
+                dockey=key,
                 settings=SETTINGS,
             )
-            indexed_hashes[paper_path.name] = current_hash
+            # PaperQA2 hides deleted keys from every search. A paper restored
+            # with identical text gets its old key back, so clear it.
+            docs.deleted_dockeys.discard(key)
+            if reason == "changed":
+                superseded.add(indexed[paper_path.name]["dockey"])
+            indexed[paper_path.name] = {"body": current_hash, "dockey": key}
+            changed = True
         except Exception as e:
             print(f"          ERROR: {e}")
             errors.append((paper_path.name, str(e)))
 
-    print(f"\nIndexed {len(to_index) - len(errors)} papers ({len(errors)} errors)")
-    print(f"Total tracked: {len(indexed_hashes)} papers, {len(docs.texts)} text chunks")
+    removed, unidentified = remove_stale(docs, indexed, superseded)
+    changed = changed or removed > 0
+
+    if not to_index and not removed:
+        print("All papers already indexed at current body hash, nothing to do.")
+    print(f"\nIndexed {len(to_index) - len(errors)} papers ({len(errors)} errors), "
+          f"removed {removed} deleted or outdated version(s)")
+    print(f"Total tracked: {len(indexed)} papers, {len(docs.texts)} text chunks")
     if errors:
         print(f"Errors ({len(errors)}):")
         for name, err in errors:
             print(f"  {name}: {err}")
 
-    print(f"\nSaving index to {INDEX_FILE}...")
-    with open(INDEX_FILE, "wb") as f:
-        pickle.dump(docs, f)
-    INDEXED_FILES.write_text(
-        json.dumps(dict(sorted(indexed_hashes.items())), indent=2)
-    )
-    print(f"Index size: {INDEX_FILE.stat().st_size / 1024 / 1024:.1f} MB")
+    if changed:
+        print(f"\nSaving index to {INDEX_FILE}...")
+        with open(INDEX_FILE, "wb") as f:
+            pickle.dump(docs, f)
+        INDEXED_FILES.write_text(
+            json.dumps(dict(sorted(indexed.items())), indent=2)
+        )
+        print(f"Index size: {INDEX_FILE.stat().st_size / 1024 / 1024:.1f} MB")
     if errors:
         print(f"ERROR: {len(errors)} of {len(to_index)} paper(s) could not be indexed; "
               f"they are retried on the next run")
+    if unidentified:
+        print(f"ERROR: the index still holds {unidentified} deleted or outdated paper version(s) from before "
+              f"document keys were recorded, and answers may cite them. Run paperqa-index.py --rebuild once.")
+    if errors or unidentified:
         return 1
     print("Done.")
     return 0

@@ -194,7 +194,7 @@ The two indexes are independent, so a failure in one does not stop the other. `p
 
 This takes ~20-40 seconds for a typical 3-paper batch:
 
-- `paperqa-index.py` runs incrementally — only indexes papers not already in the sidecar (`indexed-files.json`)
+- `paperqa-index.py` runs incrementally: it indexes papers that are new or changed since the last run (`indexed-files.json`) and removes ones no longer in the vault
 - `qmd-openrouter.sh update` re-reads the vault file list (near-instant)
 - `qmd-openrouter.sh embed` generates embeddings for new chunks only (a few seconds per paper)
 

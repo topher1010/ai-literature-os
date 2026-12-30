@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Do once if you already run this pipeline
+
+- **Rebuild the PaperQA2 index once:** `paperqa-index.py --rebuild`. Earlier versions left the text of deleted and edited papers in the index, and answers could cite it. The script now removes such text, but in an old index it cannot always tell which text is stale; until you rebuild, it may log an `ERROR` and exit 1. A rebuild embeds every paper again, which is billed to your OpenRouter key. The neighbor file corrects itself on the next `relate-papers.sh` run.
+- **Watch the exit code of `sync-vault.sh`.** It now exits 1 when any step failed; it used to exit 0 always.
+
+### Changed behaviour
+
+- `check-duplicates.py --auto-resolve` moves duplicates to `$NAV_DIR/removed-duplicates/` instead of deleting them. It compares full titles, and it only reports (`UNCERTAIN DUPLICATE`) files that may be different papers, for example a preprint and its published version with different DOIs. `--dry-run` previews it.
+- `sync-vault.sh --dry-run` and `enrich-paper.py --dry-run` no longer change or delete paper files. `enrich-paper.py` leaves a note unchanged when PubMed could not be reached, instead of marking it `failed`.
+- `sync-vault.sh` writes one `ERROR` line per failed step, and `paperqa-index.py` exits 1 when any paper could not be indexed. The health collector lists every `ERROR` line of the latest run.
+- `paperqa-index.py` removes deleted papers and outdated versions. `indexed-files.json` now stores the body hash and the document key per paper; old files are read as before.
+- `relate-papers.sh` recomputes every entry on each run. `--force` now means "overwrite even if the result is much smaller than the existing file".
+- The setup demo uses three checked open-access papers and builds the PaperQA2 index.
+
 ## v0.4.0 — 2026-12-05
 
 Seven months of fixes from the running system, ported back. The README is reorganized around three parts: the Science Vault, the intake pipeline (with the research digest as one of three ways in), and grounded thinking. Scheduled LLM steps now hold no tools, full text only moves up a fixed ladder, research digest topics are data with a monthly drift check, and the librarian runs unattended without a shell.

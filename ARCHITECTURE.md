@@ -108,14 +108,14 @@ Three layers of pull-based navigation. The vault is the data; this is how you fi
 
 | File | Written by | Contents |
 |---|---|---|
-| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper, computed from embeddings already in QMD (zero API calls). The canonical source for "what is near this paper". Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it. |
+| `_related-papers.json` | `relate-papers.sh` | Scored vector neighbors per paper, computed from embeddings already in QMD (zero API calls). The canonical source for "what is near this paper". Recomputed in full on every run, so deleted papers drop out and new ones appear in older papers' lists. Refuses to overwrite when the old file has 100 or more entries and the new one would be under half of it. |
 | `_added-dates.json` | `add-paper.py`, `upgrade-preprints.py`, `added-dates-backfill.py` | When and how each paper was added (`via`: `manual`, `digest-save`, ...). Entries are never overwritten; writers take a lock. Read by the digest's drift check. |
 | `_organism-facet.json` | `extract-organism.py` (on demand) | Organism per paper from PubMed MeSH check-tags. No LLM calls. |
 | `_last-checked.json` | `upgrade-preprints.py`, `upgrade-stubs.py` | When each paper was last checked, per script. The nightly `--batch` runs take the least recently checked papers first, so none is starved. A network failure is not recorded, so that paper is retried first. Disposable. |
 | `_manifest.json` | `convert-vault.py` | Converted sources, so re-converting the same PDF is a no-op. `skip: true` blocks a source permanently. |
 | `_topic-bridges.md` | `cluster-vault-graph.py` | Papers that bridge two or more clusters. |
 | `_topic-other.md` | `cluster-vault-graph.py` | Papers with no embedding yet. Growth here is an embedding problem, not a clustering one. |
-| `paperqa-index/` | `paperqa-index.py` | PaperQA2's `.pkl` index. Tracks body-text sha256 per file, so full-text upgrades trigger a re-index and frontmatter-only edits do not. |
+| `paperqa-index/` | `paperqa-index.py` | PaperQA2's `.pkl` index. Tracks body-text sha256 and the PaperQA2 document key per file (`indexed-files.json`), so full-text upgrades trigger a re-index, frontmatter-only edits do not, and the text of deleted papers and older versions is removed. |
 | `removed-duplicates/` | `check-duplicates.py` | Copies the duplicate check took out of the vault. Move a file back to undo. |
 | `health-reports/` | vault librarian | Dated health reports (the default `REPORT_DIR`). |
 
@@ -216,7 +216,7 @@ For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` 
 10. **Re-embed.** `qmd-openrouter.sh update`, then `embed` only if `update` succeeded. Never a forced re-embed. Then two storage checks: vec0 row-count parity and per-document chunk gaps.
 11. **Relate.** `relate-papers.sh` rebuilds `_related-papers.json`.
 12. **Cluster and index.** `cluster-vault-graph.py full-run`, then `generate-index.py`.
-13. **PaperQA2 index.** `paperqa-index.py` re-indexes papers whose body sha256 changed.
+13. **PaperQA2 index.** `paperqa-index.py` indexes new papers and papers whose body sha256 changed, and removes deleted papers and outdated versions. It refuses to remove more than half of an index of 100 or more papers, which is what an unmounted vault looks like.
 
 A failed step does not stop the later ones. It writes an `ERROR: step '...' failed` line to `sync-vault.log`, and the script exits 1 at the end, so a cron wrapper or monitor can tell. `paperqa-index.py` counts as failed when any paper could not be indexed. The converter, the upgraders, `enrich-llm.py` and `integrate-paper.sh` log a problem with a single paper and still exit 0.
 
