@@ -28,6 +28,7 @@ vault-pipeline/
 │   │   # shared modules, imported or sourced by the scripts above:
 │   ├── fulltext_tier.py        # The full-text ladder, in one place
 │   ├── jats_text.py            # The one JATS XML to Markdown converter
+│   ├── note_fields.py          # Read the fields that identify a paper, without a YAML parser
 │   ├── text_compare.py         # What would be lost if a paper's text were replaced
 │   ├── pubmed_record.py        # The one PubMed record reader (whole abstracts, types, retractions)
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)

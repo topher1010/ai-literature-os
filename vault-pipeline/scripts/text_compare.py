@@ -28,7 +28,8 @@ def _squash(text):
     return re.sub(r"[\W_]+", "", text.lower())
 
 
-def _runs(text):
+def text_runs(text):
+    """The runs of a text, for share_found()."""
     s = _squash(text)
     return {s[i:i + _RUN] for i in range(len(s) - _RUN + 1)}
 
@@ -58,7 +59,7 @@ def _tables(text):
 
 def would_lose(old, new):
     """Reasons, in words, why replacing `old` with `new` would lose content."""
-    runs, reasons = _runs(new), []
+    runs, reasons = text_runs(new), []
     for heading, text in _sections(old):
         prose = re.sub(r"(?m)^\|.*$", "", text)
         if heading and not _MINOR.match(heading) and len(prose.split()) >= _MIN_SECTION_WORDS \
@@ -92,7 +93,7 @@ def not_in(old, new):
     source these are the user's own words. Equations are written differently
     from one converter to the next, so a paragraph that is mostly symbols does
     not count."""
-    runs, found = _runs(new), []
+    runs, found = text_runs(new), []
     for part in re.split(r"\n\s*\n", old):
         words = part.split()
         if len(_squash(part)) >= 20 and "\\begin{" not in part \

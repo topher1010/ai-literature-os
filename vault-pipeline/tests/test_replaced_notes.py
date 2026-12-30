@@ -76,7 +76,7 @@ class ReplacedNotes(SandboxCase):
 
     def convert(self):
         r = self.run_script(SCRIPTS / "convert-vault.py")
-        return r.stdout + r.stderr
+        return r.stdout + r.stderr   # exit 1 when nothing could be saved
 
     def pdf(self, name, doi=""):
         (self.root / "sources" / name).touch()
@@ -85,8 +85,9 @@ class ReplacedNotes(SandboxCase):
         self.executable(self.bin / "docling", "#!/bin/sh\nexit 1\n")
 
     def test_convert_vault_fills_a_stub_found_by_doi(self):
-        note = self.paper(doi="10.1000/a", enrichment_status="abstract-only", full_text="false")
-        self.pdf("download.pdf", "doi 10.1000/a")
+        note = self.paper(doi="10.1000/a", title="A paper that is found by its DOI", enrichment_status="abstract-only",
+                          full_text="false")
+        self.pdf("download.pdf", "A paper that is found by its DOI\ndoi 10.1000/a")
         self.check(self.convert, note)
 
     def test_convert_vault_overwrites_a_stub_with_the_pdfs_name(self):
