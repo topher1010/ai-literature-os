@@ -46,6 +46,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 import last_checked
+from jats_text import is_full_text, jats_to_markdown
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
@@ -262,61 +263,9 @@ def fetch_pmc_text(pmcid):
         return None
     try:
         root = ET.fromstring(data)
-        return _jats_to_markdown(root)
+        return jats_to_markdown(root)
     except ET.ParseError:
         return None
-
-
-def _jats_to_markdown(root):
-    parts = []
-
-    def text_of(el):
-        chunks = []
-        if el.text:
-            chunks.append(el.text.strip())
-        for child in el:
-            chunks.append(text_of(child))
-            if child.tail:
-                chunks.append(child.tail.strip())
-        return " ".join(c for c in chunks if c)
-
-    def process_section(sec, depth=2):
-        title_el = sec.find("title")
-        if title_el is not None:
-            title_text = text_of(title_el)
-            if title_text:
-                parts.append(f"\n{'#' * depth} {title_text}\n")
-        for child in sec:
-            tag = child.tag
-            if tag == "title":
-                continue
-            elif tag == "p":
-                para = text_of(child)
-                if para and len(para) > 10:
-                    parts.append(para + "\n")
-            elif tag == "sec":
-                process_section(child, depth + 1)
-            elif tag in ("fig", "table-wrap"):
-                continue
-            elif tag == "list":
-                for item in child.findall("list-item"):
-                    item_text = text_of(item)
-                    if item_text:
-                        parts.append(f"- {item_text}")
-                parts.append("")
-
-    for abstract in root.findall(".//abstract"):
-        abs_text = text_of(abstract)
-        if abs_text:
-            parts.append("## Abstract\n")
-            parts.append(abs_text + "\n")
-
-    body = root.find(".//body")
-    if body is not None:
-        for sec in body.findall("sec"):
-            process_section(sec)
-
-    return "\n".join(parts).strip() if parts else None
 
 
 def upgrade_preprint(filepath, dry_run=False):
@@ -407,8 +356,7 @@ def upgrade_preprint(filepath, dry_run=False):
     if new_pmcid:
         log(f"  Fetching PMC full text: {new_pmcid}")
         pmc_text = fetch_pmc_text(new_pmcid)
-        pmc_has_body = pmc_text and pmc_text.count('\n## ') > 1
-        if pmc_has_body:
+        if is_full_text(pmc_text):
             log(f"  PMC full text: {len(pmc_text)} chars")
             fm["full_text"] = True
             fm["enrichment_status"] = "pmcid"

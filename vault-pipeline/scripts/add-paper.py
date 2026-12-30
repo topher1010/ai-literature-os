@@ -69,6 +69,7 @@ try:
     import added_dates as _added_dates
 except Exception:  # pragma: no cover
     _added_dates = None
+from jats_text import is_full_text, jats_to_markdown  # noqa: E402
 
 # How the paper got into the vault: "manual" (default), or a label an importer
 # passes with --via (e.g. "digest-save"). Recorded in the sidecar, not the note.
@@ -420,69 +421,10 @@ def fetch_pmc_text(pmcid):
         return None
     try:
         root = ET.fromstring(data)
-        return _jats_to_markdown(root)
+        return jats_to_markdown(root)
     except ET.ParseError as e:
         log(f"  XML parse error (PMC): {e}")
         return None
-
-
-def _jats_to_markdown(root):
-    """Convert JATS XML to readable markdown text."""
-    parts = []
-
-    def text_of(el, sep=" "):
-        """Recursively collect text from an element."""
-        chunks = []
-        if el.text:
-            chunks.append(el.text.strip())
-        for child in el:
-            chunks.append(text_of(child, sep))
-            if child.tail:
-                chunks.append(child.tail.strip())
-        return sep.join(c for c in chunks if c)
-
-    def process_section(sec, depth=2):
-        """Recursively process a <sec> element."""
-        title_el = sec.find("title")
-        if title_el is not None:
-            title_text = text_of(title_el)
-            if title_text:
-                parts.append(f"\n{'#' * depth} {title_text}\n")
-
-        for child in sec:
-            tag = child.tag
-            if tag == "title":
-                continue  # already handled
-            elif tag == "p":
-                para = text_of(child)
-                if para and len(para) > 10:
-                    parts.append(para + "\n")
-            elif tag == "sec":
-                process_section(child, depth + 1)
-            elif tag in ("fig", "table-wrap"):
-                # Skip figures and tables
-                continue
-            elif tag == "list":
-                for item in child.findall("list-item"):
-                    item_text = text_of(item)
-                    if item_text:
-                        parts.append(f"- {item_text}")
-                parts.append("")
-
-    # Abstract
-    for abstract in root.findall(".//abstract"):
-        abs_text = text_of(abstract)
-        if abs_text:
-            parts.append("## Abstract\n")
-            parts.append(abs_text + "\n")
-
-    # Body sections
-    body = root.find(".//body")
-    if body is not None:
-        for sec in body.findall("sec"):
-            process_section(sec)
-
-    return "\n".join(parts).strip() if parts else None
 
 
 # ── Europe PMC full text ─────────────────────────────────────────────────────
@@ -523,7 +465,7 @@ def fetch_epmc_fulltext(pmcid):
     if not data or "<" not in data:
         return None
     try:
-        return _jats_to_markdown(ET.fromstring(data))
+        return jats_to_markdown(ET.fromstring(data))
     except ET.ParseError:
         return None
 
@@ -541,10 +483,10 @@ def fetch_best_jats(pmid, known_pmcid=None):
     if not pmcid:
         return None, None, None
     pmc_text = fetch_pmc_text(pmcid)
-    if pmc_text and pmc_text.count('\n## ') > 1:
+    if is_full_text(pmc_text):
         return pmc_text, src, pmcid
     epmc_text = fetch_epmc_fulltext(pmcid)
-    if epmc_text and epmc_text.count('\n## ') > 1:
+    if is_full_text(epmc_text):
         return epmc_text, "epmc", pmcid
     return None, None, pmcid
 
@@ -858,9 +800,11 @@ def fetch_biorxiv_jats(art):
 
     try:
         root = ET.fromstring(data)
-        md = _jats_to_markdown(root)
-        if md:
-            log(f"  JATS XML parsed: {len(md)} chars")
+        md = jats_to_markdown(root)
+        if not is_full_text(md):
+            log("  JATS XML has no text beyond the abstract")
+            return None
+        log(f"  JATS XML parsed: {len(md)} chars")
         return md
     except ET.ParseError as e:
         log(f"  JATS XML parse error: {e}")
@@ -1451,7 +1395,7 @@ def make_vault_content(art, fulltext_md=None, fulltext_src=None, ris_abstract=No
 
     # Determine full_text and enrichment_status. The caller already verified the
     # JATS text has real body sections (beyond Abstract); fall back to abstract-only.
-    if fulltext_md and fulltext_md.count('\n## ') > 1:
+    if is_full_text(fulltext_md):
         fm["full_text"]         = True
         fm["enrichment_status"] = fulltext_src or "pmcid"
     else:

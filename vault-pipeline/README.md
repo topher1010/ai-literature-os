@@ -27,6 +27,7 @@ vault-pipeline/
 │   ├── parse-endnote.py        # Extract PMIDs from Endnote XML (one-off utility)
 │   │   # shared modules, imported or sourced by the scripts above:
 │   ├── fulltext_tier.py        # The full-text ladder, in one place
+│   ├── jats_text.py            # The one JATS XML to Markdown converter
 │   ├── added_dates.py          # Date-added sidecar writer (never raises)
 │   ├── last_checked.py         # Last-checked sidecar for the nightly upgraders (never raises)
 │   ├── frontmatter_yaml.py     # The one frontmatter field writer (quoting rules)
