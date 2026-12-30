@@ -21,6 +21,7 @@ vault-pipeline/
 │   ├── pqa-query.sh / .py      # PaperQA2 query wrapper
 │   ├── qmd-openrouter.sh       # QMD wrapper that routes embeddings via OpenRouter
 │   ├── pubmed-helper.py        # PubMed E-utilities CLI used by the skills
+│   ├── refetch-fulltext.py     # Get missing text and retraction notices for papers you already have
 │   ├── extract-mhtml.py        # Full text from a browser-saved .mhtml page (manual)
 │   ├── extract-organism.py     # Organism facet sidecar from PubMed MeSH (on demand)
 │   ├── added-dates-backfill.py # Fill gaps in the date-added sidecar
@@ -84,6 +85,22 @@ One bad paper or one missing binary never stops the later steps. A step that fai
 - `--via LABEL` sets the provenance recorded in the date-added sidecar (default `manual`).
 
 For publishers that block scripted access but render in your browser, save the full-text page as `.mhtml` and run `extract-mhtml.py PAGE.mhtml --into NOTE.md` (`--dry-run` first). Check the page is the right paper before writing.
+
+## Re-fetching papers you already have
+
+If your vault was built before December 30, 2026, papers from PubMed Central can lack their introduction (when it has no section title), figure legends and tables, and retractions were not recorded. `refetch-fulltext.py` fetches them again:
+
+```bash
+refetch-fulltext.py --dry-run --limit 20   # see what would change
+refetch-fulltext.py --limit 100            # do 100 papers; run it again to go on
+refetch-fulltext.py --notices              # every paper with a PMID: retractions, concerns, corrections, types
+```
+
+- It saves the old file to `$NAV_DIR/replaced-notes/`, keeps your tags and properties, and leaves a note alone (`KEPT`) if it holds text that is not in the PMC version.
+- It asks NCBI for at most two papers per second. For more than about 100 papers, run it at night (US Eastern time) or at the weekend, as NCBI asks, and not while the nightly sync is running.
+- Stop it with Ctrl-C at any time. Progress is in `$NAV_DIR/_refetch.json`, and `--again` ignores it.
+- Every changed note is embedded again by the next sync, in both indexes, which is billed.
+- Papers from PDFs, publisher pages and bioRxiv are covered only by `--notices`. Run that mode now and then: nothing else notices that a paper was retracted after you added it.
 
 ## Sidecars in `$NAV_DIR`
 
