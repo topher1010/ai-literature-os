@@ -409,7 +409,8 @@ The sync log is append-only. Counting 429s over the whole file returns errors fr
 LOG="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
 START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 [ -n "$START" ] && tail -n "+$START" "$LOG" | grep -cE "429|RESOURCE_EXHAUSTED"
-[ -n "$START" ] && tail -n "+$START" "$LOG" | grep -iE "error|fail" | tail -5
+[ -n "$START" ] && tail -n "+$START" "$LOG" | grep -E "ERROR|FATAL"                       # every one, no tail
+[ -n "$START" ] && tail -n "+$START" "$LOG" | grep -iE "error|fail" | grep -vE "ERROR|FATAL" | tail -5
 ```
 
 **Unattended:** `## 6e 429 signal` (also covers a second collection's embed log if `OTHER_EMBED_LOG` is set).
@@ -418,6 +419,8 @@ START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 - 1 to 50: INFO; single throttled requests are retried
 - more than 50 in one run: WARNING; routing for the embedding model may be degrading
 - more than 500 in one run: CRITICAL; needs attention before the next cron
+
+**Failed steps.** `sync-vault.sh` writes `ERROR: step '<name>' failed (exit N)` for each step that failed, then a summary line, and exits 1. Report every one: WARNING, or CRITICAL when the step is `qmd update`, `qmd embed` or `PaperQA2 index` (search or synthesis is out of date) or the same step failed in the previous report. Indented `ERROR` lines are single papers: INFO, unless most of a batch failed.
 
 **Active model:**
 

@@ -410,10 +410,24 @@ check_6e() {
         if [ -n "$SLICE" ]; then
             stage grep grep -cE "429|RESOURCE_EXHAUSTED" <<< "$SLICE" || return 1
             emit "  429 count in most recent sync: $OUT"
+            # Every ERROR/FATAL line, never a tail: a run of per-paper errors
+            # late in the log used to push a failed step out of the report.
+            # Identical lines are shown once with a count.
+            stage grep grep -E "ERROR|FATAL" <<< "$SLICE" || return 1
+            local errors=$OUT
+            emit "  ERROR lines in most recent sync: $(lines_in "$errors")"
+            if [ -n "$errors" ]; then
+                stage other awk '{ if (!c[$0]++) line[++n] = $0 }
+                    END { for (i = 1; i <= n; i++) print line[i] (c[line[i]] > 1 ? "  (x" c[line[i]] ")" : "") }' <<< "$errors" || return 1
+                emit "$OUT"
+            fi
             stage grep grep -iE "error|fail" <<< "$SLICE" || return 1
-            if [ -n "$OUT" ]; then
-                local errors=$OUT
-                stage other tail -5 <<< "$errors" || return 1
+            local others=$OUT
+            stage grep grep -vE "ERROR|FATAL" <<< "$others" || return 1
+            others=$OUT
+            if [ -n "$others" ]; then
+                stage other tail -5 <<< "$others" || return 1
+                emit "  other lines mentioning an error or failure (last 5):"
                 emit "$OUT"
             fi
         else

@@ -19,6 +19,9 @@ Pass --rebuild to force a full re-index from scratch. Run periodically
 (monthly, or after large imports) to clean up duplicate chunks left by
 re-indexing changed papers.
 
+Exit code: 0 when every paper that needed indexing was indexed, 1 when any
+failed (the others are still saved, and the failed ones are retried next run).
+
 Required env: VAULT_DIR, OPENROUTER_API_KEY.
 Optional env:
     OPENROUTER_API_KEY_PAPERQA: separate billing key for PaperQA2 calls;
@@ -161,7 +164,7 @@ def make_citation(meta: dict, filename: str) -> str:
     return ", ".join(parts) if parts else f"Unknown, {filename}"
 
 
-async def build_index():
+async def build_index() -> int:
     INDEX_DIR.mkdir(parents=True, exist_ok=True)
     rebuild = "--rebuild" in sys.argv
 
@@ -201,7 +204,7 @@ async def build_index():
 
     if not to_index:
         print("All papers already indexed at current body hash, nothing to do.")
-        return
+        return 0
 
     new_count = sum(1 for _, _, r in to_index if r == "new")
     changed_count = sum(1 for _, _, r in to_index if r == "changed")
@@ -239,8 +242,13 @@ async def build_index():
         json.dumps(dict(sorted(indexed_hashes.items())), indent=2)
     )
     print(f"Index size: {INDEX_FILE.stat().st_size / 1024 / 1024:.1f} MB")
+    if errors:
+        print(f"ERROR: {len(errors)} of {len(to_index)} paper(s) could not be indexed; "
+              f"they are retried on the next run")
+        return 1
     print("Done.")
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.run(build_index())
+    sys.exit(asyncio.run(build_index()))

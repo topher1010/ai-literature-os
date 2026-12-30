@@ -23,9 +23,13 @@
 # log a FATAL/ERROR line and the rest of the chain still runs.
 # The CLI must be logged in (`claude` once interactively) or have
 # ANTHROPIC_API_KEY in the env file.
+#
+# A failed step does not stop the steps after it. Each one writes an
+# "ERROR: step '...' failed" line to sync-vault.log, and the script exits 1 at
+# the end (0 when every step succeeded), so cron wrappers and monitors can tell.
 
 set -uo pipefail
-# (no -e: we want individual step failures to log and continue)
+# (no -e: a failed step is recorded by step_failed and the chain continues)
 
 ENV_FILE="${ENV_FILE:-$HOME/.config/ai-literature-os.env}"
 # set -a: export every variable the env file assigns, so child processes
@@ -60,28 +64,34 @@ if [[ ! -x "$VENV_PYTHON" ]]; then
     exit 1
 fi
 
+FAILED_STEPS=()
+step_failed() {  # <step> <exit code> [<what it means>]
+    FAILED_STEPS+=("$1")
+    echo "ERROR: step '$1' failed (exit $2)${3:+; $3}" >> "$LOGFILE"
+}
+
 mkdir -p "$LOG_DIR"
 echo "=== Vault Sync Started: $(date) ===" >> "$LOGFILE"
 
 # Step 1: Convert any new source files to Markdown
-"$VENV_PYTHON" "$CONVERTER" "$@" >> "$LOGFILE" 2>&1
+"$VENV_PYTHON" "$CONVERTER" "$@" >> "$LOGFILE" 2>&1 || step_failed "convert" $?
 
 # Step 1b: Duplicate check — auto-resolve any PMID/DOI conflicts after conversion
 DEDUP_ARGS=(--auto-resolve)
 if [[ "$*" == *"--dry-run"* ]]; then DEDUP_ARGS+=(--dry-run); fi
 echo "--- Duplicate check + auto-resolve ---" >> "$LOGFILE"
-"$VENV_PYTHON" "$DEDUP_CHECK" "${DEDUP_ARGS[@]}" >> "$LOGFILE" 2>&1
+"$VENV_PYTHON" "$DEDUP_CHECK" "${DEDUP_ARGS[@]}" >> "$LOGFILE" 2>&1 || step_failed "duplicate check" $?
 
 # Step 1c: Tier 2 enrichment (PubMed metadata)
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- PubMed enrichment (Tier 2) ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$ENRICH_PAPER" --all >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" "$ENRICH_PAPER" --all >> "$LOGFILE" 2>&1 || step_failed "PubMed enrichment" $?
 fi
 
 # Step 1d: Tier 3 LLM metadata enrichment for stragglers (max 3/run)
 if [[ "$*" != *"--dry-run"* && "$*" != *"--skip-integrate"* ]]; then
     echo "--- LLM metadata enrichment (Tier 3) ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$ENRICH_LLM" --all --batch 3 >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" "$ENRICH_LLM" --all --batch 3 >> "$LOGFILE" 2>&1 || step_failed "LLM enrichment" $?
 fi
 
 # Step 1d': Re-check duplicates after LLM title correction.
@@ -94,19 +104,19 @@ fi
 # short-circuits on a clean vault.
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- Duplicate check pass 2 (post-enrichment) ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$DEDUP_CHECK" --auto-resolve >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" "$DEDUP_CHECK" --auto-resolve >> "$LOGFILE" 2>&1 || step_failed "duplicate check (pass 2)" $?
 fi
 
 # Step 1e: Upgrade abstract-only stubs — re-check PMC for body text (max 10/run)
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- Upgrading abstract-only stubs ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$UPGRADE_STUBS" --all --batch 10 >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" "$UPGRADE_STUBS" --all --batch 10 >> "$LOGFILE" 2>&1 || step_failed "stub upgrade" $?
 fi
 
 # Step 1f: Detect when a preprint has been formally published (max 5/run)
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- Upgrading preprints to published versions ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$UPGRADE_PREPRINTS" --all --batch 5 >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" "$UPGRADE_PREPRINTS" --all --batch 5 >> "$LOGFILE" 2>&1 || step_failed "preprint upgrade" $?
 fi
 
 # Step 1f': Retry JATS full text for abstract-only bioRxiv/medRxiv stubs.
@@ -131,7 +141,7 @@ if [[ "$*" != *"--dry-run"* ]]; then
           done)
     if [[ ${#STUB_DOIS[@]} -gt 0 ]]; then
         "$VENV_PYTHON" "$ADD_PAPER" --biorxiv "${STUB_DOIS[@]}" >> "$LOGFILE" 2>&1 \
-            || echo "  stub JATS retry: one or more failed (see above)" >> "$LOGFILE"
+            || step_failed "preprint JATS retry" $? "one or more failed (see above); retried on the next run"
     else
         echo "  No abstract-only preprint stubs" >> "$LOGFILE"
     fi
@@ -140,7 +150,7 @@ fi
 # Step 1h: Per-paper LLM tagging (max 20/run)
 if [[ "$*" != *"--dry-run"* && "$*" != *"--skip-integrate"* ]]; then
     echo "--- Paper integration (LLM tagging) ---" >> "$LOGFILE"
-    "$INTEGRATE_PAPER" --batch 20 >> "$LOGFILE" 2>&1
+    "$INTEGRATE_PAPER" --batch 20 >> "$LOGFILE" 2>&1 || step_failed "paper integration" $?
 fi
 
 # Step 2: Re-index the vault collection.
@@ -154,9 +164,9 @@ if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- QMD update + embed ---" >> "$LOGFILE"
     if "$QMD_WRAPPER" update >> "$LOGFILE" 2>&1; then
         "$QMD_WRAPPER" embed --collection "${QMD_COLLECTION:-science}" >> "$LOGFILE" 2>&1 \
-            || echo "ERROR: qmd embed failed (exit $?); vectors are behind until the next successful run" >> "$LOGFILE"
+            || step_failed "qmd embed" $? "vectors are behind until the next successful run"
     else
-        echo "ERROR: qmd update failed (exit $?); embed skipped. New and changed papers are NOT searchable until this is fixed (see the error above)." >> "$LOGFILE"
+        step_failed "qmd update" $? "embed skipped. New and changed papers are NOT searchable until this is fixed (see the error above)."
     fi
 fi
 
@@ -175,7 +185,7 @@ fi
 # Both warnings log loudly so the librarian / next-day review catches them.
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- QMD storage health checks ---" >> "$LOGFILE"
-    "$VENV_PYTHON" - "${QMD_INDEX:-$HOME/.cache/qmd/index.sqlite}" << 'PYEOF' >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" - "${QMD_INDEX:-$HOME/.cache/qmd/index.sqlite}" << 'PYEOF' >> "$LOGFILE" 2>&1 || step_failed "QMD storage check" $?
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 
@@ -214,7 +224,7 @@ fi
 # Step 2b: Compute paper-to-paper neighbor sidecar (zero API calls)
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- Computing paper relationships ---" >> "$LOGFILE"
-    "$RELATE_PAPERS" >> "$LOGFILE" 2>&1
+    "$RELATE_PAPERS" >> "$LOGFILE" 2>&1 || step_failed "paper relationships" $?
 fi
 
 # Step 3: Regenerate topic clusters (graph community detection) and navigation index.
@@ -227,15 +237,25 @@ if [[ "$*" != *"--dry-run"* ]]; then
     "$VENV_PYTHON" "$CLUSTER_GRAPH" full-run \
         --resolution "${LEIDEN_RESOLUTION:-8.0}" \
         --percentile "${SOFT_PERCENTILE:-50}" \
-        >> "$LOGFILE" 2>&1
+        >> "$LOGFILE" 2>&1 || step_failed "topic clusters" $?
     echo "--- Generating _index.md ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$GENERATE_INDEX" >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" "$GENERATE_INDEX" >> "$LOGFILE" 2>&1 || step_failed "index file" $?
 fi
 
 # Step 4: Rebuild PaperQA2 index incrementally (body-sha256 tracked)
 if [[ "$*" != *"--dry-run"* && "$*" != *"--skip-pqa"* ]]; then
     echo "--- PaperQA2 index update ---" >> "$LOGFILE"
-    "$VENV_PYTHON" "$PQA_INDEX" >> "$LOGFILE" 2>&1
+    "$VENV_PYTHON" "$PQA_INDEX" >> "$LOGFILE" 2>&1 \
+        || step_failed "PaperQA2 index" $? "/deep-synthesis may answer from an out-of-date index (see above)"
 fi
 
+EXIT_CODE=0
+if [[ ${#FAILED_STEPS[@]} -gt 0 ]]; then
+    printf -v FAILED_LIST '%s, ' "${FAILED_STEPS[@]}"
+    SUMMARY="ERROR: ${#FAILED_STEPS[@]} step(s) failed: ${FAILED_LIST%, }"
+    echo "$SUMMARY" >> "$LOGFILE"
+    echo "$SUMMARY (details in $LOGFILE)" >&2
+    EXIT_CODE=1
+fi
 echo "=== Vault Sync Finished: $(date) ===" >> "$LOGFILE"
+exit "$EXIT_CODE"

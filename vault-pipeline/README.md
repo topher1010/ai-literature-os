@@ -51,7 +51,7 @@ Configuration comes from `~/.config/ai-literature-os.env` (override with `ENV_FI
 5. `qmd-openrouter.sh update`, and `embed` only if `update` succeeded; then QMD storage health checks (vec0 row parity, per-document chunk gaps).
 6. Neighbor sidecar, topic clusters (`--percentile 50`), `_index.md`, PaperQA2 index.
 
-Every step logs and continues on failure; one bad paper or one missing binary never stops the later steps.
+One bad paper or one missing binary never stops the later steps. A step that fails writes an `ERROR: step '...' failed` line to `sync-vault.log`, and `sync-vault.sh` exits 1 at the end; it exits 0 only when every step succeeded.
 
 ## Full-text ladder
 

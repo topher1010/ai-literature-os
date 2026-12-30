@@ -218,7 +218,7 @@ For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` 
 12. **Cluster and index.** `cluster-vault-graph.py full-run`, then `generate-index.py`.
 13. **PaperQA2 index.** `paperqa-index.py` re-indexes papers whose body sha256 changed.
 
-Every step logs and continues on failure.
+A failed step does not stop the later ones. It writes an `ERROR: step '...' failed` line to `sync-vault.log`, and the script exits 1 at the end, so a cron wrapper or monitor can tell. `paperqa-index.py` counts as failed when any paper could not be indexed. The converter, the upgraders, `enrich-llm.py` and `integrate-paper.sh` log a problem with a single paper and still exit 0.
 
 ### Unpublished, in-review and preprint manuscripts
 
