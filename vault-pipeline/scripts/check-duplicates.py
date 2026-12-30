@@ -282,8 +282,9 @@ def pick_keeper(paths: list[Path], fms: dict[Path, dict]) -> tuple[Path, dict[Pa
 
 
 def frontmatter_block(fm_text: str, key: str) -> str | None:
-    """The raw line(s) of one field, or None when it is absent or empty."""
-    m = re.search(rf"^{key}:[ \t]*(.*(?:\n(?:[ \t]+|- ).*)*)", fm_text, re.MULTILINE)
+    """The raw line(s) of one field, or None when it is absent or empty. A blank
+    line belongs to it when an indented line follows, as in a text after `|`."""
+    m = re.search(rf"^{key}:[ \t]*(.*(?:\n(?:[ \t]*\n)*(?:[ \t]+(?=\S)|- ).*)*)", fm_text, re.MULTILINE)
     return m.group(0) if m and m.group(1).strip() not in ("", '""', "''", "[]", "null", "~") else None
 
 

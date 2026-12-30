@@ -205,13 +205,15 @@ class CheckDuplicates(SandboxCase):
     def test_what_the_user_added_to_a_moved_copy_goes_to_the_kept_one(self):
         self.full_text_and_abstract(
             tags="\n  - Mine\n  - grant", key_findings="\n  - One finding.", integrated="2026-01-01",
-            my_rating="5\n# ask Bo about this", aliases="\n- Smith leptin")
+            my_rating="5\n# ask Bo about this", aliases="\n- Smith leptin",
+            my_note="|\n  First thought.\n\n  Second thought, after a blank line.\n\n    Indented.")
         r = self.resolve("--dry-run")
-        self.assertIn("WOULD COPY to Pdf.md: pmid, journal, tags, key_findings, integrated, my_rating, aliases, comments",
+        self.assertIn("WOULD COPY to Pdf.md: pmid, journal, tags, key_findings, integrated, my_rating, aliases, my_note, comments",
                       r.stdout)
         text = self.assert_kept("Pdf.md", "Longer-file-name-of-the-abstract.md")
         for part in ('tags: ["mine", "grant"]', "key_findings: \n  - One finding.", "integrated: 2026-01-01",
-                     "my_rating: 5", "# ask Bo about this", "aliases: \n- Smith leptin", "full_text: true"):
+                     "my_rating: 5", "# ask Bo about this", "aliases: \n- Smith leptin", "full_text: true",
+                     "my_note: |\n  First thought.\n\n  Second thought, after a blank line.\n\n    Indented."):
             self.assertEqual(text.count(f"\n{part}\n"), 1, part)
 
     def test_short_or_mislabelled_full_text_still_beats_an_abstract(self):
