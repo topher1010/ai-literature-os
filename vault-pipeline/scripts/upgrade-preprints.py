@@ -46,9 +46,10 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 import last_checked
-from jats_text import is_full_text, jats_to_markdown
+from jats_text import article_root, is_full_text, jats_to_markdown
+from note_fields import NOTICE_TYPES, notice_kind
 from pubmed_record import parse_article, status_fields
-from text_compare import keeps_content
+from text_compare import keeps_content, report_left_alone
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 LOG_DIR = Path(os.environ.get("LOG_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "ai-literature-os/logs").expanduser()
@@ -177,8 +178,12 @@ def search_pubmed_for_published(title, first_author_last):
 
         for pmid in pmids:
             art = fetch_pubmed_by_pmid(pmid)
-            if art and not _is_preprint_journal(art.get("journal", "")):
-                return pmid
+            if not art or _is_preprint_journal(art.get("journal", "")):
+                continue
+            if art.get("type") in NOTICE_TYPES or notice_kind(art.get("title")) != notice_kind(title):
+                log(f"  PMID {pmid} is about the paper, not the paper: {art.get('title', '')[:70]}")
+                continue
+            return pmid
         return None
     except ET.ParseError:
         return None
@@ -191,12 +196,13 @@ def _is_preprint_journal(journal):
 def fetch_pmc_text(pmcid):
     pmcid_num = re.sub(r'^PMC', '', str(pmcid))
     data = ncbi_get("efetch.fcgi", {"db": "pmc", "id": pmcid_num, "retmode": "xml"})
-    if not data:
+    if data is None:
         return None
     try:
-        root = ET.fromstring(data)
-        return jats_to_markdown(root)
-    except ET.ParseError:
+        return jats_to_markdown(article_root(data))
+    except ValueError as e:   # an error page, not "there is no full text"
+        log(f"  PMC: {e}")
+        _net["failed"] = True
         return None
 
 
@@ -377,6 +383,7 @@ def main():
     log(f"\n{'='*60}")
     log(f"Upgraded: {counts['upgraded']} | Skipped: {counts['skipped']} | "
         f"Failed: {counts['failed']}")
+    report_left_alone(log)
 
 
 if __name__ == "__main__":

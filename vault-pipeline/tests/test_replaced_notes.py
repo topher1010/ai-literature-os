@@ -18,7 +18,7 @@ class ReplacedNotes(SandboxCase):
         self.saved = self.nav / "replaced-notes"
 
     def paper(self, name="Paper.md", **fields):
-        return self.note(name, "\nThe abstract.\n\n## My notes\n\nMy own idea.", **fields)
+        return self.unedited(self.note(name, "\nThe abstract.\n\n## Old part\n\nAn older sentence.", **fields))
 
     def check(self, run, *notes):
         """`run` replaces the text of `notes`. Returns nothing; asserts that it
@@ -36,7 +36,7 @@ class ReplacedNotes(SandboxCase):
         out = run()
         for note in notes:
             self.assertIn("Full text of the paper.", note.read_text())
-            self.assertNotIn("My own idea.", note.read_text())
+            self.assertNotIn("An older sentence.", note.read_text())
             copy = self.saved / f"{note.stem}-2.md"
             self.assertEqual(copy.read_bytes(), before[note.name])
             self.assertEqual((self.saved / note.name).read_text(), "an earlier copy")
@@ -108,7 +108,7 @@ class ReplacedNotes(SandboxCase):
         self.run_inside("upgrade-preprints.py", "--all", RATE_LIMIT_DELAY=0,
                         fetch_pubmed_by_pmid=lambda pmid: {"pmid": "1", "journal": "J Test"})
         self.assertIn("journal: J Test", note.read_text())
-        self.assertIn("My own idea.", note.read_text())
+        self.assertIn("An older sentence.", note.read_text())
         self.assertFalse(self.saved.exists())
 
 

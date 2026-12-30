@@ -24,9 +24,9 @@ class ConvertVault(SandboxCase):
         self.sources = self.root / "sources"
 
     def paper(self, body=ABSTRACT, **fields):
-        return self.note("Paper.md", f"\n## Abstract\n\n{body}", **{
+        return self.unedited(self.note("Paper.md", f"\n## Abstract\n\n{body}", **{
             "pmid": 1, "title": f'"{TITLE}"', "authors": f"[{', '.join(AUTHORS)}]", "doi": "10.1000/a",
-            "full_text": "false", "enrichment_status": "abstract-only", **fields})
+            "full_text": "false", "enrichment_status": "abstract-only", **fields}))
 
     def convert(self, code=0, **pdfs):
         for name, text in pdfs.items():
@@ -50,15 +50,16 @@ class ConvertVault(SandboxCase):
         self.assertIn("\nfull_text: true\n", note.read_text())
 
     def test_a_commentary_that_prints_the_articles_doi_stays_separate(self):
-        for full in (False, True):
-            with self.subTest(article_has_full_text=full):
+        for full, says_so in ((False, True), (True, True), (False, False), (True, False)):
+            with self.subTest(article_has_full_text=full, says_so=says_so):
                 note = self.paper(**({"body": f"{ABSTRACT}\n\n## Results\n\n{BODY}", "full_text": "true",
                                       "enrichment_status": "pmcid"} if full else {}))
                 before = note.read_bytes()
-                out = self.convert(comment_pdf=COMMENTARY)
+                out = self.convert(comment_pdf=COMMENTARY if says_so else COMMENTARY.replace("Comment on:", "See:"))
                 self.assertEqual(note.read_bytes(), before)
                 self.assertEqual(self.names(), ["Paper.md", "comment.md"])
-                self.assertIn("WARNING: comment.pdf prints DOI 10.1000/a (Paper.md), but its text does not match", out)
+                self.assertIn("WARNING: comment.pdf prints DOI 10.1000/a (Paper.md), but "
+                              + ("it is a comment" if says_so else "its text does not match"), out)
                 self.assertIn('doi: ""', (self.vault / "comment.md").read_text())   # not the article's DOI
                 (self.vault / "comment.md").unlink()
                 (self.nav / "_manifest.json").unlink()
@@ -97,6 +98,80 @@ class ConvertVault(SandboxCase):
         self.convert(own_pdf=ARTICLE.replace("doi 10.1000/a\n", "") + "\f\f\fdoi 10.1000/a")
         self.assertEqual(self.names(), ["Paper.md"])
         self.assertIn("bodyword5 ", note.read_text())
+
+    # ── a document about another paper ──────────────────────────────────────
+
+    def test_a_document_about_a_paper_never_takes_its_place(self):
+        """The paper is not in the vault, or only as a title without an abstract."""
+        for start, kind in (("CORRECTION\n\nCorrection: ", "correction notice"), ("Author Correction: ", "correction notice"),
+                            ("Retraction Note: ", "retraction notice"), ("Expression of Concern: ", "expression of concern"),
+                            ("Reply to ", "comment"), ("Supplementary Information for\n\n", "supplement")):
+            with self.subTest(start):
+                text = f"J Test\n{start}{TITLE}\n{', '.join(AUTHORS)}\ndoi 10.1000/a\n{BODY}\n"
+                self.convert(notice_pdf=text)
+                note = (self.vault / "notice.md").read_text()
+                self.assertIn('\ndoi: ""\n', note)
+                self.assertIn(f"\ntype: {kind}\n", note)
+                (self.nav / "_manifest.json").unlink()
+                (self.vault / "notice.md").unlink()
+
+                paper = self.paper(body="No abstract.")
+                before = paper.read_bytes()
+                self.assertIn(f"but it is a {kind}", self.convert(notice_pdf=text))
+                self.assertEqual(paper.read_bytes(), before)
+                self.assertEqual(self.names(), ["Paper.md", "notice.md"])
+                for path in (self.nav / "_manifest.json", self.vault / "notice.md", paper):
+                    path.unlink()
+
+    def test_ordinary_titles_are_not_taken_for_notices(self):
+        for title in ("Correction of anaemia in a mouse model", "Response to exercise in mice", "RETRACTED ARTICLE: A title"):
+            with self.subTest(title):
+                self.convert(paper_pdf=f"{title}\ndoi 10.1000/b\n{BODY}")
+                self.assertIn('\ndoi: "10.1000/b"\n', (self.vault / "paper.md").read_text())
+                (self.nav / "_manifest.json").unlink()
+                (self.vault / "paper.md").unlink()
+
+    def test_a_doi_split_over_two_lines(self):   # PLOS
+        self.convert(p_pdf=f"One\nhttps://doi.org/10.1371/journal.\npone.0123456\n{BODY}")
+        self.assertIn('doi: "10.1371/journal.pone.0123456"', (self.vault / "p.md").read_text())
+
+    # ── another file under the same name ────────────────────────────────────
+
+    def test_a_pdf_replaced_by_another_paper_is_a_new_document(self):
+        """Same name and same size: only the content tells them apart."""
+        def other(size):
+            text = f"Another paper\nEva Novak\n{' '.join(f'otherword{i}' for i in range(300))}\n"
+            return text + "x" * (size - len(text.encode()))
+
+        full = {"body": f"{ABSTRACT}\n\n## Results\n\n{BODY}", "full_text": "true", "enrichment_status": "pmcid"}
+        for state, fields, first, code in (("a duplicate of the paper", full, ARTICLE, 0),
+                                           ("too short for the paper", {}, f"{TITLE}\n{', '.join(AUTHORS)}\ndoi 10.1000/a\n{ABSTRACT}", 1),
+                                           ("the source of the paper", {}, ARTICLE, 0)):
+            with self.subTest(state):
+                paper = self.paper(**fields)
+                if code:
+                    self.executable(self.bin / "docling", '#!/bin/sh\necho "Table S1. Few words." > "$2/x.md"\n')
+                self.convert(code=code, main_pdf=first)
+                self.executable(self.bin / "docling", "#!/bin/sh\nexit 1\n")
+                before = paper.read_bytes()
+                out = self.convert(main_pdf=other(len(first.encode())))
+                self.assertIn("main.pdf is not the file it was before", out)
+                self.assertEqual(paper.read_bytes(), before)
+                self.assertEqual(self.names(), ["Paper.md", "main.md"])
+                self.assertIn("otherword7 ", (self.vault / "main.md").read_text())
+                self.assertNotIn("10.1000/a", (self.vault / "main.md").read_text())
+                self.assertNotIn("not the file", self.convert())
+                for path in (self.nav / "_manifest.json", self.vault / "main.md"):
+                    path.unlink()
+
+    def test_the_note_of_the_old_file_is_not_the_new_files(self):
+        self.convert(main_pdf=f"One\n{BODY}")
+        before = (self.vault / "main.md").read_bytes()
+        self.convert(main_pdf=f"Two\n{' '.join(f'otherword{i}' for i in range(300))}")
+        self.assertEqual((self.vault / "main.md").read_bytes(), before)
+        self.assertEqual(self.names(), ["main-2.md", "main.md"])
+        self.convert(main_pdf=f"Two\n{' '.join(f'otherword{i}' for i in range(300))} and a last word")   # the same paper again
+        self.assertEqual(self.names(), ["main-2.md", "main.md"])
 
     # ── nothing is passed over quietly ──────────────────────────────────────
 
@@ -139,6 +214,26 @@ class ConvertVault(SandboxCase):
                     (self.nav / "_manifest.json").unlink()
                     for p in self.sources.iterdir():
                         p.unlink()
+
+    def test_image_markers_and_repeated_lines_are_not_text(self):
+        """A scan with a download notice on each of its 40 pages."""
+        page = "<!-- image -->\nDownloaded from example.org by a reader on this day\n![](p.png)\n"
+        self.executable(self.bin / "docling", f'#!/bin/sh\nprintf "%s" "{page * 40}" > "$2/x.md"\n')
+        for note in (None, self.paper()):
+            with self.subTest(fills=bool(note)):
+                if note is None:
+                    (self.vault / "Paper.md").unlink()
+                before = self.snapshot()
+                out = self.convert(code=1, Paper_pdf="")
+                self.assertEqual(self.snapshot(), before)
+                self.assertIn("ERROR", out)
+                self.assertIn("still has too little text", self.convert())   # and not converted again
+                (self.nav / "_manifest.json").unlink()
+                self.paper()
+
+    def test_a_short_correction_still_gets_a_note(self):
+        self.convert(c_pdf="CORRECTION\n" + " ".join(f"w{i}" for i in range(90)))
+        self.assertEqual(self.names(), ["c.md"])
 
     def test_a_file_that_cannot_be_converted_gives_an_error(self):
         out = self.convert(code=1, empty_pdf="", good_pdf=f"One\n{BODY}")

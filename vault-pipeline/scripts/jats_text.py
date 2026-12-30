@@ -624,8 +624,38 @@ def _back(part, out, left_out):
             left_out.append((title or "Acknowledgements").rstrip(":."))
 
 
+class PaperText(str):
+    """Markdown that also carries, as `source`, the plain text of the XML it was
+    made from, so that a script can tell what in an older note came from there
+    (text_compare.py). First line: everything. Then every short line and element
+    by itself."""
+    source = ""
+
+
+def _plain_text(root):
+    text = "".join(root.itertext())
+    lines = [line.strip() for line in text.splitlines()]
+    lines += (" ".join("".join(e.itertext()).split()) for e in root.iter() if isinstance(e.tag, str))
+    return "\n".join([" ".join(text.split()), *dict.fromkeys(t for t in lines if t and len(t) <= 300)])
+
+
+def article_root(xml):
+    """The parsed answer of a server that was asked for an article. Raises
+    ValueError when it is anything else, an error page for example: that says
+    nothing about whether the article exists. PMC's own "not available" message
+    (<Reply error=...>, <pmc-articleset/> without an article) is an answer."""
+    from xml.etree import ElementTree
+    try:
+        root = ElementTree.fromstring(xml)
+    except ElementTree.ParseError as e:
+        raise ValueError(f"the answer is not XML: {' '.join(xml.split())[:60]!r}") from e
+    if _tag(root) not in ("article", "pmc-articleset") and all(_tag(e) not in ("article", "Reply") for e in root.iter()):
+        raise ValueError(f"the answer is not an article but <{_tag(root)}>")
+    return root
+
+
 def jats_to_markdown(root):
-    """Markdown for a JATS article, or None if it has no text at all.
+    """Markdown for a JATS article (a PaperText), or None if it has no text at all.
 
     The abstracts are under "## Abstract". Body text that comes before the first
     titled section gets the heading "## Main text". Without a body, the result
@@ -651,7 +681,9 @@ def jats_to_markdown(root):
         if not main[0].startswith("## "):
             main.insert(0, "## Main text")
         out += main
-    return "\n\n".join(out).strip() or None
+    text = PaperText("\n\n".join(out).strip())
+    text.source = _plain_text(article)
+    return text or None
 
 
 def split_sections(markdown):

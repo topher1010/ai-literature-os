@@ -1,10 +1,9 @@
 """A text upgrade never loses content, and a paper whose lookup failed is tried
 again even when its PMC number is known."""
 import importlib.util
-import sys
 import unittest
 
-from sandbox import SCRIPTS, SandboxCase
+from sandbox import SandboxCase
 
 HAS_YAML = importlib.util.find_spec("yaml") is not None
 
@@ -20,7 +19,7 @@ OLD = (f"\n## Introduction\n\n{prose('intro')}\n\n## Results\n\n{prose('result')
 @unittest.skipUnless(HAS_YAML, "needs PyYAML")
 class ContentIsCompared(SandboxCase):
     def upgrade(self, new, status="publisher-html"):
-        self.note("P.md", OLD, pmid=1, pmcid="PMC1", enrichment_status=status, full_text="true")
+        self.unedited(self.note("P.md", OLD, pmid=1, pmcid="PMC1", enrichment_status=status, full_text="true"))
         out, code = self.run_inside("upgrade-stubs.py", "--all", RATE_LIMIT_DELAY=0, fetch_pmc_text=lambda p: new,
                                     fetch_best_jats=lambda *a, **k: (new, "pmcid", "PMC1"))
         self.assertEqual(code, 0, out)
@@ -37,7 +36,7 @@ class ContentIsCompared(SandboxCase):
                 with self.subTest(name, status=status):
                     done, out = self.upgrade(new, status)
                     self.assertFalse(done)
-                    self.assertIn("WARNING: P.md not upgraded", out)
+                    self.assertIn("KEPT the text of P.md", out)
                     self.assertIn(reason, out)
         # The same content under other headings, without the reference list, is an upgrade.
         done, out = self.upgrade(intro + result + table)
@@ -46,10 +45,11 @@ class ContentIsCompared(SandboxCase):
     def test_a_preprint_keeps_its_text_but_gets_the_published_details(self):
         note = self.note("P.md", OLD, pmid=1, title="A", authors="[Jane Smith]", status="preprint",
                          enrichment_status="biorxiv", full_text="true")
+        self.unedited(note)
         out, _ = self.run_inside("upgrade-preprints.py", "--all", RATE_LIMIT_DELAY=0,
                                  fetch_pmc_text=lambda p: f"## Results\n\n{prose('result', 1500)}",
                                  fetch_pubmed_by_pmid=lambda p: {"pmid": "1", "pmcid": "PMC1", "journal": "J Test"})
-        self.assertIn("not upgraded", out)
+        self.assertIn("KEPT the text of P.md", out)
         self.assertIn("introword5 ", note.read_text())
         self.assertIn("journal: J Test", note.read_text())
 
@@ -61,6 +61,7 @@ class Retries(SandboxCase):
     def test_a_known_pmc_number_does_not_stop_the_nightly_retry(self):
         note = self.note("P.md", "The abstract.", pmid=1, pmcid="PMC1", enrichment_status="abstract-only",
                          full_text="false")
+        self.unedited(note)
         asked = []
         out, _ = self.run_inside("upgrade-stubs.py", "--all", "--batch", "10", RATE_LIMIT_DELAY=0,
                                  fetch_pmc_text=lambda p: asked.append(p) or self.NEW)
@@ -70,6 +71,7 @@ class Retries(SandboxCase):
     def test_adding_the_paper_again_retries_too(self):
         note = self.note("P.md", "The abstract.", pmid=1, pmcid="PMC1", tags='["mine"]',
                          enrichment_status="abstract-only", full_text="false")
+        self.unedited(note)
         out, code = self.run_inside("add-paper.py", "1", fetch_best_jats=lambda *a, **k: (None, None, "PMC1"))
         self.assertEqual((code, len(self.snapshot())), (0, 1), out)
         out, code = self.run_inside("add-paper.py", "1", fetch_best_jats=lambda pmid, known_pmcid=None:
@@ -79,16 +81,6 @@ class Retries(SandboxCase):
         text = note.read_text()
         for part in ("fullword1 ", 'tags: ["mine"]', "enrichment_status: pmcid", "pmcid: PMC1"):
             self.assertIn(part, text)
-
-
-class Compare(unittest.TestCase):
-    def test_only_the_users_own_words_are_reported(self):
-        sys.path.insert(0, str(SCRIPTS))
-        from text_compare import not_in
-        old = "At 10 -3 M the H 2 O level was mea-\nsured in all animals of the group.\n\n\\begin{document}$$x$$\\end{document} y z = 4\n\n" \
-              "My idea: repeat this in the older cohort."
-        new = "At 10^-3 M the H2O level was measured in all animals of the group.\n\nx y z = 4"
-        self.assertEqual(not_in(old, new), ["My idea: repeat this in the older cohort."])
 
 
 if __name__ == "__main__":

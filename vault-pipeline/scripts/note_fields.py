@@ -6,6 +6,34 @@ YAML parser. Used by check-duplicates.py and convert-vault.py.
 import re
 import unicodedata
 
+# What a document says at its start, or in its title, when it is about another
+# paper. (kind, pattern); kinds are the `type` values of pubmed_record.py. A
+# plain word counts only on a line of its own or before a colon, "to", "for",
+# "on": "Correction of anaemia" and "Response to exercise" are ordinary titles.
+_NOTICE_KINDS = tuple((kind, re.compile(pattern, re.IGNORECASE | re.MULTILINE)) for kind, pattern in (
+    ("retraction notice", r"^\W*(?:notice of )?retraction(?: note| notice)?\W*(?:$|: |to: |of: )|\bretraction (?:note|notice)\b"),
+    ("expression of concern", r"\bexpression of concern\b"),
+    ("correction notice", r"\b(?:author|publisher|editorial)['\u2019]?s? correction\b|^\W*corrections?\W*(?:$|: |to: |for: |to (?:[\u201c\"']|(?-i:[A-Z])))"
+                          r"|\bcorrigend(?:um|a)\b|\berrat(?:um|a)\b"),
+    ("comment", r"^\W*(?:invited |editorial )?comment(?:ary)?(?:$|: | on[: ])"
+                r"|^\W*(?:author'?s'? |in )?(?:reply|response)(?:$|: | to[: ](?:the |a )?(?:comment|letter|editor|[\u201c\"']))|^\W*reply to\b"),
+    ("supplement", r"^\W*(?:electronic )?suppl(?:ement|ementary|emental|\.)?(?: online)? "
+                   r"(?:information|materials?|data|appendix|text|methods|figures?|tables?|content)\W*(?:$|: |for\b|to\b)"
+                   r"|^\W*supporting information\W*(?:$|: |for\b)|^\W*(?:online )?data supplement\b"),
+))
+NOTICE_TYPES = {kind for kind, _ in _NOTICE_KINDS} | {"comment", "letter", "editorial", "news"}
+
+
+def notice_kind(text):
+    """What a document is when it is about another paper ("correction notice",
+    "retraction notice", "expression of concern", "comment", "supplement"), or
+    None. Looks at the first 80 words: give it a title or the start of a text."""
+    start = re.match(r"(?:\s*\S+){0,80}", text or "").group(0)
+    start = re.sub(r"<!--.*?-->|[#*_]", " ", start)
+    start = "\n".join(line.strip() for line in start.splitlines())
+    return next((kind for kind, pattern in _NOTICE_KINDS if pattern.search(start)), None)
+
+
 PMID_RE = re.compile(r"[1-9]\d{0,8}")
 DOI_RE = re.compile(r"10\.\d{4,9}/\S+")
 

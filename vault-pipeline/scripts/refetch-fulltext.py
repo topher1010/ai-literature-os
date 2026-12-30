@@ -13,6 +13,8 @@ came from PubMed Central again, converts it, and replaces the text of the note.
     refetch-fulltext.py --notices           # only look for retractions, concerns,
                                             # corrections and wrong paper types
     refetch-fulltext.py --again FILE.md     # do a paper again that is already done
+    refetch-fulltext.py --unedited FILE.md  # say that this note holds nothing of
+                                            # yours (without FILE: that no note does)
 
 It covers papers whose text came from PMC (enrichment_status pmcid or epmc) and
 abstract-only papers with a PMC number. Papers from PDFs, publisher pages and
@@ -23,8 +25,18 @@ What it does to a note:
   - Only the text changes, and in the header the fields PubMed supplies: type
     (unless you set one), publication_types, retracted, notices. Tags, key
     findings and your own properties stay exactly as they are.
-  - A note is left alone, and listed as KEPT, if it holds text that is not in the
-    PMC version (that is probably yours) or if the new text would lack something.
+  - A note is left alone, and listed as KEPT, if it holds anything that PMC and
+    PubMed do not account for: a sentence, one word, a [[link]], a callout, a task,
+    a highlight. The same goes if the new text would lack something. If a KEPT
+    note holds nothing of yours, say so with --unedited and run it again.
+  - What it cannot see: text you deleted comes back, and a remark that is word for
+    word a line of the paper counts as the paper's.
+
+Notes that are as the pipeline wrote them are listed by checksum in
+$NAV_DIR/_pipeline-texts.txt. For notes from before that list existed, both this
+command and --notices compare the text with PMC or PubMed and add the ones that
+nobody has edited; later upgrades replace only the text of listed notes, or text
+they can account for in the same way.
 
 Stopping and going on: every finished paper is recorded in $NAV_DIR/_refetch.json,
 so you can stop with Ctrl-C and run the same command again. What a dry run
@@ -55,10 +67,10 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from frontmatter_yaml import append_field, field_values, load_note, replace_fields
-from jats_text import is_full_text, jats_to_markdown
+from jats_text import article_root, is_full_text, jats_to_markdown
 from pubmed_record import parse_article, status_fields
-from safe_write import NoteNotWritten, replace_body, write_text
-from text_compare import not_in, would_lose
+from safe_write import NoteNotWritten, is_unedited, remember, replace_body, write_text
+from text_compare import keeps_content, unaccounted
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
 NAV_DIR = Path(os.environ.get("NAV_DIR") or VAULT_DIR.parent / "nav").expanduser()
@@ -74,7 +86,8 @@ CACHE_DAYS = 30
 
 
 class NoAnswer(Exception):
-    """The server could not be reached, as opposed to "there is nothing"."""
+    """The server could not be reached, or sent something else than was asked for
+    (an error page, an empty reply), as opposed to "there is nothing"."""
 
 
 def get(url, params=None):
@@ -97,22 +110,26 @@ def get(url, params=None):
 
 
 def new_text(pmcid):
-    """The paper's full text as Markdown, or None if PMC has none."""
-    cached = CACHE / f"{pmcid}.md"
+    """The paper's full text as Markdown, or None if both servers say that they
+    have none. Raises NoAnswer if one of them said nothing usable."""
+    cached = CACHE / f"{pmcid}.xml"
     if cached.exists() and time.time() - cached.stat().st_mtime < CACHE_DAYS * 86400:
-        return cached.read_text(encoding="utf-8") or None
-    text = None
+        return jats_to_markdown(article_root(cached.read_text(encoding="utf-8")))
+    problems = []
     for url, params in ((EUTILS, {"db": "pmc", "id": pmcid[3:], "retmode": "xml"}), (f"{EPMC}/{pmcid}/fullTextXML", None)):
         try:
-            text = jats_to_markdown(ET.fromstring(get(url, params) or "<none/>"))
-        except ET.ParseError:
-            text = None
+            xml = get(url, params)
+            text = jats_to_markdown(article_root(xml)) if xml is not None else None
+        except (NoAnswer, ValueError) as e:
+            problems.append(f"{url.split('/')[2]}: {e}")
+            continue
         if is_full_text(text):
-            break
-        text = None
-    CACHE.mkdir(parents=True, exist_ok=True)
-    write_text(cached, text or "")
-    return text
+            CACHE.mkdir(parents=True, exist_ok=True)
+            write_text(cached, xml)
+            return text
+    if problems:
+        raise NoAnswer("; ".join(problems))
+    return None
 
 
 def pubmed_records(pmids):
@@ -120,7 +137,13 @@ def pubmed_records(pmids):
     records = {}
     for i in range(0, len(pmids), 200):
         xml = get(EUTILS, {"db": "pubmed", "id": ",".join(pmids[i:i + 200]), "retmode": "xml"})
-        for article in ET.fromstring(xml or "<none/>").iter("PubmedArticle"):
+        try:
+            root = ET.fromstring(xml or "")
+        except ET.ParseError as e:
+            raise NoAnswer(f"PubMed's answer is not XML: {' '.join((xml or '').split())[:60]!r}") from e
+        if root.tag != "PubmedArticleSet":
+            raise NoAnswer(f"PubMed's answer is not a list of papers but <{root.tag}>")
+        for article in root.iter("PubmedArticle"):
             record = parse_article(article)
             records[record["pmid"]] = record
     return records
@@ -188,6 +211,9 @@ def update_notices(notes, dry_run):
     changed = failed = 0
     for path, header, body, fields in notes:
         record = records.get(fields.get("pmid"))
+        if record and not dry_run and fields.get("enrichment_status") == "abstract-only" \
+                and not is_unedited(body) and not unaccounted(body, record["abstract"]):
+            remember(body, path.name)   # so that its PDF, or PMC, may replace it later
         if not record or not notices_changed(header, record):
             continue
         changed += 1
@@ -210,9 +236,18 @@ def main():
     parser.add_argument("--limit", type=int, default=0, help="stop after N papers (0 = no limit)")
     parser.add_argument("--notices", action="store_true", help="only update retractions, corrections and paper types")
     parser.add_argument("--again", action="store_true", help="include papers that are already done")
+    parser.add_argument("--unedited", action="store_true",
+                        help="record that the notes hold no words of yours, so their text may be replaced; changes no note")
     args = parser.parse_args()
 
     notes, failed = read_vault(args.files)
+    if args.unedited:
+        new = [(path, body) for path, _, body, _ in notes if not is_unedited(body)]
+        for path, body in new if not args.dry_run else ():
+            remember(body, path.name)
+        print(f"{len(new)} note(s) {'would be' if args.dry_run else 'are now'} listed as holding nothing of yours; "
+              f"{len(notes) - len(new)} already were.")
+        return 1 if failed else 0
     if args.notices:
         try:
             return 1 if update_notices(notes, args.dry_run) + failed else 0
@@ -220,7 +255,11 @@ def main():
             print(f"ERROR: PubMed did not answer ({e}). Nothing more was changed; run the command again.")
             return 1
 
-    state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    try:
+        state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    except ValueError as e:
+        print(f"ERROR: {STATE} cannot be read ({e}). Nothing was changed. Delete it to go through all papers again.")
+        return 1
     todo = [n for n in notes if n[3].get("enrichment_status") in ("pmcid", "epmc")
             or n[3].get("enrichment_status") == "abstract-only" and n[3].get("pmcid")]
     done = 0 if args.again else sum(state.get(n[0].name, {}).get("version") == VERSION for n in todo)
@@ -252,7 +291,7 @@ def main():
                 state[path.name] = {"version": VERSION, "result": result,
                                     "when": datetime.datetime.now().isoformat(timespec="seconds")}
                 write_text(STATE, json.dumps(state, indent=1, sort_keys=True))
-                (CACHE / f"{pmcid}.md").unlink(missing_ok=True)
+                (CACHE / f"{pmcid}.xml").unlink(missing_ok=True)
             if in_a_row == MAX_FAILURES:
                 print(f"Stopped after {MAX_FAILURES} failures in a row. Run the same command later to go on.")
                 break
@@ -274,16 +313,15 @@ def one_paper(path, header, body, fields, record, pmcid, dry_run):
     if not new:
         print("    PMC has no full text for it now; left as it is")
         return "no full text"
-    reasons = [f'text that is not in the PMC version ("{p[:80]}...")' for p in not_in(body, new)[:3]]
-    reasons = [f"has {r}" for r in reasons] + [f"would lose {r}" for r in would_lose(body, new)]
-    if reasons:
-        print(f"    KEPT as it is: {'; '.join(reasons)}")
+    if not keeps_content(body, new, path.name, lambda line: print("  " + line), more=lambda: (record or {}).get("abstract")):
         return "kept"
     extra = {} if fields.get("enrichment_status") != "abstract-only" else \
         {"full_text": True, "enrichment_status": "pmcid", "pmcid": pmcid}
     new_header = updated_header(header, record, **extra)
     if " ".join(new.split()) == " ".join(body.split()) and new_header == header:
         print("    unchanged")
+        if not dry_run and not is_unedited(body):
+            remember(body, path.name)
         return "unchanged"
     print(f"    {'would become' if dry_run else 'updated'}: {describe(body, new)}"
           + (" RETRACTED" if record and record["retracted"] else ""))

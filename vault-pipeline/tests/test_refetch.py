@@ -16,16 +16,21 @@ def article(n):
             f"<fig><label>Figure 1</label><caption><p>Legend {n}.</p></caption></fig></sec></body></article>")
 
 
-PUBMED = ('<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>{0}</PMID><Article><PublicationTypeList>'
+class Answer(str):
+    """What the server sends instead of an article; true even when empty."""
+    __bool__ = lambda self: True
+
+
+PUBMED = ('<PubmedArticle><MedlineCitation><PMID>{0}</PMID><Article><PublicationTypeList>'
           "<PublicationType>Review</PublicationType>{1}</PublicationTypeList></Article></MedlineCitation>"
-          "</PubmedArticle></PubmedArticleSet>")
+          "</PubmedArticle>")
 
 
 @unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML")
 class Refetch(SandboxCase):
     def setUp(self):
         super().setUp()
-        self.asked, self.down = [], False
+        self.asked, self.down, self.answer = [], False, None
         for n in (1, 2, 3):
             self.old(n)
 
@@ -38,12 +43,13 @@ class Refetch(SandboxCase):
     def run_it(self, *args):
         def get(url, params=None):
             if (params or {}).get("db") == "pubmed":
-                return "<x>" + "".join(PUBMED.format(p, "<PublicationType>Retracted Publication</PublicationType>" * (p == "2"))
-                                       for p in params["id"].split(",")) + "</x>"
-            self.asked.append(params["id"])
+                return "<PubmedArticleSet>" + "".join(PUBMED.format(p, "<PublicationType>Retracted Publication</PublicationType>" * (p == "2"))
+                                       for p in params["id"].split(",")) + "</PubmedArticleSet>"
+            if params:   # PMC; the second question goes to Europe PMC
+                self.asked.append(params["id"])
             if self.down:
                 raise mod_no_answer("simulated")
-            return article(params["id"])
+            return str(self.answer) if self.answer else article(params["id"])
         # The exception class belongs to the freshly loaded module.
         mod_no_answer = type("NoAnswer", (Exception,), {})
         return self.run_inside("refetch-fulltext.py", *args, get=get, NoAnswer=mod_no_answer)
@@ -79,7 +85,7 @@ class Refetch(SandboxCase):
         before = note.read_bytes()
         out, code = self.run_it()
         self.assertEqual((note.read_bytes(), code), (before, 0))
-        self.assertIn('KEPT as it is: has text that is not in the PMC version ("My own idea', out)
+        self.assertIn('first: "My own idea', out)
 
     def test_it_stops_and_goes_on(self):
         self.run_it("--limit", "1")
@@ -101,6 +107,20 @@ class Refetch(SandboxCase):
         out, code = self.run_it()
         self.assertEqual((len(self.asked), code), (5, 1))
         self.assertIn("Stopped after 5 failures in a row", out)
+
+    def test_an_answer_that_is_no_article_is_not_no_full_text(self):
+        for answer in ("<html><body>Service unavailable</body></html>", "", "Too many requests",
+                       "<eFetchResult><ERROR>Unable to obtain query</ERROR></eFetchResult>"):
+            with self.subTest(answer[:20]):
+                self.answer = Answer(answer)
+                out, code = self.run_it("--limit", "1")
+                self.assertEqual(code, 1, out)
+                self.assertIn("could not be fetched", out)
+                self.assertFalse((self.nav / "_refetch.json").exists())   # so it is tried again
+        self.answer = Answer('<pmc-articleset><Reply Id="1" error="The following PMCID is not available: 1"/></pmc-articleset>')
+        out, code = self.run_it("--limit", "1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("no full text: 1", out)
 
     def test_notices_only(self):
         pdf = self.note("Pdf.md", "Text of a PDF.", pmid=2, enrichment_status="pubmed", full_text="true", type="letter")

@@ -176,7 +176,7 @@ def upgrade_note(note, body, min_words, dry_run=False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from fulltext_tier import fulltext_tier
     from safe_write import NoteNotWritten, replace_body
-    from text_compare import keeps_content
+    from text_compare import keeps_content, report_left_alone
 
     text = note.read_text(encoding="utf-8")
     m = re.match(r'^---\n(.*?)\n---\n?(.*)$', text, re.DOTALL)
@@ -198,7 +198,9 @@ def upgrade_note(note, body, min_words, dry_run=False):
         print(f"REFUSED: extraction is only {words} words (need >= {min_words}); "
               f"check the saved page is the full-text view", file=sys.stderr)
         return 1
-    if not keeps_content(m.group(2), body, note.name, log=lambda line: print(line.strip(), file=sys.stderr)):
+    say = lambda line: print(line.strip(), file=sys.stderr)  # noqa: E731
+    if not keeps_content(m.group(2), body, note.name, log=say):
+        report_left_alone(say)
         return 1
     if dry_run:
         print(f"[DRY RUN] Would upgrade {note.name}: tier {old_tier} -> {new_tier}, "

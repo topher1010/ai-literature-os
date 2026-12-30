@@ -69,9 +69,10 @@ try:
     import added_dates as _added_dates
 except Exception:  # pragma: no cover
     _added_dates = None
-from jats_text import is_full_text, jats_to_markdown  # noqa: E402
+from jats_text import article_root, is_full_text, jats_to_markdown  # noqa: E402
+from note_fields import notice_kind  # noqa: E402
 from pubmed_record import parse_article, status_fields, without_labels  # noqa: E402
-from text_compare import keeps_content, share_found, text_runs  # noqa: E402
+from text_compare import keeps_content, report_left_alone, share_found, text_runs  # noqa: E402
 
 # How the paper got into the vault: "manual" (default), or a label an importer
 # passes with --via (e.g. "digest-save"). Recorded in the sidecar, not the note.
@@ -357,13 +358,19 @@ def fetch_pmc_text(pmcid):
     data = ncbi_get("efetch.fcgi", {
         "db": "pmc", "id": pmcid_num, "retmode": "xml",
     }, track=True)
-    if not data:
+    return _article(data, "NCBI efetch")
+
+
+def _article(data, server):
+    """An answer as Markdown, or None. Anything that is not an article (an error
+    page, an empty reply) is a failed lookup, not "there is no full text"."""
+    if data is None:
         return None
     try:
-        root = ET.fromstring(data)
-        return jats_to_markdown(root)
-    except ET.ParseError as e:
-        log(f"  XML parse error (PMC): {e}")
+        return jats_to_markdown(article_root(data))
+    except ValueError as e:
+        log(f"  {server}: {e}")
+        LOOKUP_FAILURES.append(server)
         return None
 
 
@@ -402,12 +409,7 @@ def fetch_epmc_fulltext(pmcid):
     pmcid_norm = pmcid if str(pmcid).startswith("PMC") else f"PMC{pmcid}"
     data = http_get_retry(f"{EPMC_BASE}/{pmcid_norm}/fullTextXML", timeout=60,
                           label="EPMC fullTextXML", track=True)
-    if not data or "<" not in data:
-        return None
-    try:
-        return jats_to_markdown(ET.fromstring(data))
-    except ET.ParseError:
-        return None
+    return _article(data, "EPMC fullTextXML")
 
 
 def fetch_best_jats(pmid, known_pmcid=None):
@@ -778,7 +780,7 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
         if dry_run:
             log(f"  [DRY RUN] Would upgrade {existing.name} -> biorxiv full text ({len(jats_md)} chars)")
             return "upgraded"
-        result = _upgrade_stub_in_place(existing, jats_md, "biorxiv")
+        result = _upgrade_stub_in_place(existing, jats_md, "biorxiv", abstract=lambda: art.get("abstract"))
         if result == "upgraded":
             log(f"  Upgraded {existing.name} -> biorxiv full text")
         return result
@@ -844,7 +846,7 @@ def add_biorxiv_paper(raw_input, vault_pmids, vault_dois, dry_run=False):
         log(f"  [DRY RUN] Would write {len(content)} chars")
         return "added"
 
-    outpath.write_text(content, encoding="utf-8")
+    _create_note(outpath, content)
     _record_added(fm.get("pmid"), doi, outpath)
 
     # Update index
@@ -1083,7 +1085,10 @@ def _free_path(filename, suffix):
 
 
 def _same_title(a, b):
-    """Whether two titles are the same apart from markup, case and a subtitle."""
+    """Whether two titles are the same apart from markup, case and a subtitle.
+    "Correction: ..." is not the title of the paper it corrects."""
+    if notice_kind(a) != notice_kind(b):
+        return False
     a, b = (re.sub(r"[\W_]+", "", (t or "").lower()) for t in (a, b))
     short, long = sorted((a, b), key=len)
     return len(short) >= 15 and (short in long or share_found(short, text_runs(long)) >= 0.8)
@@ -1111,9 +1116,10 @@ def resolve_ris(rec):
     return None
 
 
-def _upgrade_stub_in_place(existing, body_md, status_label, pmcid=None):
+def _upgrade_stub_in_place(existing, body_md, status_label, pmcid=None, abstract=None):
     """Replace an abstract-only stub's body with full text, preserving every other
-    frontmatter field. Returns 'upgraded', 'skipped' or 'failed'."""
+    frontmatter field. `abstract` is a function that returns what the stub was
+    made from. Returns 'upgraded', 'skipped' or 'failed'."""
     existing_text = existing.read_text(encoding="utf-8")
     m = re.match(r'^---\n(.*?)\n---\n?(.*)$', existing_text, re.DOTALL)
     if not m:
@@ -1123,7 +1129,7 @@ def _upgrade_stub_in_place(existing, body_md, status_label, pmcid=None):
     if len(body_md.split()) < 200:
         log(f"  Full text too short ({len(body_md.split())} words); not writing")
         return "skipped"
-    if not keeps_content(m.group(2), body_md, existing.name, log):
+    if not keeps_content(m.group(2), body_md, existing.name, log, more=abstract):
         return "skipped"
     new_inner = _set_fm_field(fm_inner, "full_text", "true")
     new_inner = _set_fm_field(new_inner, "enrichment_status", status_label)
@@ -1256,7 +1262,7 @@ def add_html_paper(url, doi, selector, vault_pmids, vault_dois, dry_run=False):
     if dry_run:
         log(f"  [DRY RUN] Would create {outpath.name} [publisher-html] ({reason})")
         return "added"
-    outpath.write_text(content, encoding="utf-8")
+    _create_note(outpath, content)
     _record_added(art.get("pmid"), doi, outpath)
     vault_dois.add(doi.lower())
     if art.get("pmid"):
@@ -1286,7 +1292,7 @@ def write_frontmatter(fm, body):
 # One field writer for every script that rewrites notes: simple values stay
 # bare as before, anything else is JSON-quoted (see frontmatter_yaml.py).
 from frontmatter_yaml import append_field as _append_field, one_line as _one_line  # noqa: E402
-from safe_write import NoteNotWritten, replace_body as _replace_body  # noqa: E402
+from safe_write import NoteNotWritten, create_note as _create_note, replace_body as _replace_body  # noqa: E402
 
 
 # ── File generation ────────────────────────────────────────────────────────────
@@ -1423,7 +1429,8 @@ def retry_full_text(pmid, existing, dry_run=False):
     if dry_run:
         log(f"  [DRY RUN] Would upgrade {existing.name} -> {source} full text ({len(text)} chars)")
         return "upgraded"
-    result = _upgrade_stub_in_place(existing, text, source, pmcid=pmcid)
+    result = _upgrade_stub_in_place(existing, text, source, pmcid=pmcid,
+                                    abstract=lambda: (fetch_pubmed(pmid) or {}).get("abstract"))
     if result == "upgraded":
         log(f"  Upgraded {existing.name} -> {source} full text")
     return result
@@ -1498,7 +1505,7 @@ def add_paper(pmid, vault_pmids, vault_dois, ris_record=None, dry_run=False):
         log(f"  [DRY RUN] Would write {len(content)} chars")
         return "added"
 
-    outpath.write_text(content, encoding="utf-8")
+    _create_note(outpath, content)
     _record_added(art_pmid, art_doi, outpath)
 
     # Update index so subsequent papers in this batch don't duplicate
@@ -1633,6 +1640,7 @@ def main():
             f"Failed: {biorxiv_counts['failed']}")
         failed += biorxiv_counts["failed"]
 
+    report_left_alone(log)
     if not work:
         if not (args.html or args.biorxiv):
             log("No PMIDs to process.")
@@ -1660,6 +1668,7 @@ def main():
                 log(f"Remaining: {remaining} papers not processed")
             break
 
+    report_left_alone(log)
     log(f"\n{'='*60}")
     log(f"Added: {counts['added']} | Upgraded: {counts['upgraded']} | Skipped: {counts['skipped']} | "
         f"Failed: {counts['failed']}")

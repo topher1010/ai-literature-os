@@ -59,8 +59,9 @@ from urllib.request import urlopen
 
 import last_checked
 from fulltext_tier import fulltext_tier
-from jats_text import is_full_text, jats_to_markdown
-from text_compare import keeps_content
+from jats_text import article_root, is_full_text, jats_to_markdown
+from pubmed_record import abstract_text
+from text_compare import keeps_content, report_left_alone
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 
@@ -178,6 +179,15 @@ def fetch_pmcid_for_pmid(pmid):
     return None
 
 
+def fetch_pubmed_abstract(pmid):
+    """What an abstract-only note was made from, to see whether it was edited."""
+    try:
+        article = ET.fromstring(ncbi_get("efetch.fcgi", {"db": "pubmed", "id": pmid, "retmode": "xml"}) or "").find(".//PubmedArticle")
+    except ET.ParseError:
+        article = None
+    return abstract_text(article) if article is not None else None
+
+
 def esearch_doi_to_pmid(doi):
     """Resolve a DOI to a PMID via NCBI esearch. Returns PMID string or None.
 
@@ -201,12 +211,19 @@ def fetch_pmc_text(pmcid):
     data = ncbi_get("efetch.fcgi", {
         "db": "pmc", "id": pmcid_num, "retmode": "xml",
     })
-    if not data:
+    return _article(data, "PMC")
+
+
+def _article(data, server):
+    """An answer as Markdown, or None. Anything that is not an article (an error
+    page, an empty reply) is a failed lookup, not "there is no full text"."""
+    if data is None:
         return None
     try:
-        root = ET.fromstring(data)
-        return jats_to_markdown(root)
-    except ET.ParseError:
+        return jats_to_markdown(article_root(data))
+    except ValueError as e:
+        log(f"  {server}: {e}")
+        _net["failed"] = True
         return None
 
 
@@ -262,12 +279,7 @@ def fetch_epmc_fulltext(pmcid):
     NCBI efetch db=pmc can't render a body). Returns markdown or None."""
     pmcid_norm = pmcid if str(pmcid).startswith("PMC") else f"PMC{pmcid}"
     data = _http_get(f"{EPMC_BASE}/{pmcid_norm}/fullTextXML", timeout=60)
-    if not data or "<" not in data:
-        return None
-    try:
-        return jats_to_markdown(ET.fromstring(data))
-    except ET.ParseError:
-        return None
+    return _article(data, "Europe PMC")
 
 
 def fetch_best_jats(pmid, known_pmcid=None):
@@ -340,7 +352,7 @@ def upgrade_file(filepath, dry_run=False):
         return "skipped"
 
     log(f"  {src.upper()} full text: {len(md)} chars")
-    if not keeps_content(body, md, filepath.name, log):
+    if not keeps_content(body, md, filepath.name, log, more=lambda: fetch_pubmed_abstract(pmid)):
         return "skipped"
 
     if dry_run:
@@ -620,6 +632,7 @@ def main():
     log(f"\n{'='*60}")
     log(f"Upgraded: {counts['upgraded']} | Skipped: {counts['skipped']} | "
         f"Failed: {counts['failed']}")
+    report_left_alone(log)
 
 
 if __name__ == "__main__":

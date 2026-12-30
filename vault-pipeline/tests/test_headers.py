@@ -33,6 +33,7 @@ class LongHeaders(SandboxCase):
         doi = "10.1101/2024.01.01.123456"
         note = self.note("Paper.md", "The abstract.", key_findings=LONG, doi=doi, status="preprint",
                          full_text="false", enrichment_status="abstract-only")
+        self.unedited(note)
         out, code = self.run_inside("add-paper.py", "--biorxiv", doi, fetch_biorxiv_jats=lambda art: FULL,
                                     fetch_biorxiv_metadata=lambda *a: {"doi": doi})
         self.assertEqual(code, 0, out)

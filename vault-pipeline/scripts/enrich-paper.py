@@ -12,9 +12,13 @@ PubMed search strategy (in order of reliability):
     3. First author + first page number  (most reliable text search)
     4. First author + year + title keywords (fallback)
 
-Every match is verified by checking that the PubMed title appears in the body
-text — uncertain matches are rejected. False negatives are always preferable
-to false positives in this enrichment step.
+Every match is verified: the record's abstract must be in the text. A title is
+not enough, because a correction or a comment prints the title of the paper it
+is about. Without an abstract in the record, the title must be at the start of
+the text, and text and record must agree on whether this is a correction, a
+comment or the like. A DOI that turns out to belong to another paper is removed
+from a converted note. Uncertain matches are rejected: false negatives are always
+preferable to false positives in this enrichment step.
 
 Usage:
     python enrich-paper.py FILE [FILE ...]   # Enrich specific files
@@ -39,7 +43,9 @@ from http.client import HTTPException
 from urllib.error import HTTPError
 import xml.etree.ElementTree as ET
 
+from note_fields import NOTICE_TYPES, notice_kind
 from pubmed_record import parse_article, status_fields, without_labels
+from text_compare import share_found, text_runs
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 
@@ -306,6 +312,34 @@ def _author_surnames(names):
     return out
 
 
+MIN_ABSTRACT_WORDS = 40   # a shorter one proves nothing
+
+
+def title_and_kind(title):
+    """A title for title_similarity(), in which "Correction: X" is not like "X"."""
+    return "" if notice_kind(str(title or "")) else str(title or "")
+
+
+def another_paper(fm, art, body):
+    """Why a note is about, or merely mentions, the paper of a PubMed record
+    rather than being it. None if nothing says so."""
+    about = notice_kind(body) or notice_kind(str(fm.get("title") or ""))
+    record_about = art.get("type") in NOTICE_TYPES or notice_kind(art.get("title"))
+    if about and not record_about:
+        return f"the text says it is a {about}"
+    abstract = art.get("abstract") or ""
+    if len(abstract.split()) >= MIN_ABSTRACT_WORDS and len(body.split()) >= 200:
+        share = share_found(without_labels(abstract), text_runs(body))
+        if share < 0.4:
+            return f"only {share:.0%} of that paper's abstract is in the text"
+    elif art.get("title") and len(body.split()) >= 200:
+        if share_found(art["title"], text_runs(" ".join(body.split()[:200]))) < 0.8:
+            return "that paper has no abstract to compare, and its title is not at the start of the text"
+        if record_about and not about and art.get("type") in ("correction notice", "retraction notice"):
+            return f"it is a {art['type']}, and the text does not say so"
+    return None
+
+
 def confirm_match(fm, art, strategy, body=""):
     """Verify a PubMed candidate is the correct paper.
 
@@ -314,6 +348,10 @@ def confirm_match(fm, art, strategy, body=""):
     """
     pubmed_title = art.get("title", "")
     if not pubmed_title:
+        return False
+    why_not = another_paper(fm, art, body or "")
+    if why_not:
+        log(f"  REJECTED [{strategy}] PMID {art.get('pmid')}: {why_not}")
         return False
 
     # Author cross-check (non-DOI strategies only; a DOI is a unique identifier
@@ -445,6 +483,12 @@ def find_pubmed_record(fm, filepath, body="", force=False):
             art = fetch_article(pmids[0])
             if art and confirm_match(fm, art, "doi", body):
                 return art, "doi"
+            if art and not fm.get("pmid") and another_paper(fm, art, body) \
+                    and not title_similarity(title_and_kind(fm.get("title")), title_and_kind(art.get("title"))) >= SIMILARITY_THRESHOLD:
+                # Taken from the converted text. Left in the note it would make
+                # the paper it belongs to look as if it were in the vault.
+                log(f"  WARNING: DOI {doi} belongs to another paper (PMID {art.get('pmid')}); removed from this note")
+                fm["doi"] = ""
 
     author = first_author_last(fm, filepath)
     year = best_year(fm, filepath)
@@ -629,6 +673,7 @@ def enrich_file(filepath, dry_run=False, force=False):
         return "skipped"
 
     _net["failed"] = False
+    old_doi = fm.get("doi")
     art, strategy = find_pubmed_record(fm, filepath, body=body, force=force)
 
     if strategy == "already_enriched":
@@ -650,6 +695,8 @@ def enrich_file(filepath, dry_run=False, force=False):
         #     a hash-changing frontmatter write every night, leading to a
         #     librarian re-flag and embedding-cost churn.
         if fm.get("enrichment_status") == "llm":
+            if fm.get("doi") != old_doi and not dry_run:
+                _write_note(filepath, write_frontmatter(fm, body))
             return "failed"
         if fm.get("status") == "in-press":
             log("  in-press paper without PMID — not stamping failed (will retry on next cycle)")

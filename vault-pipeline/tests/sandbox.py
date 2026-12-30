@@ -73,6 +73,14 @@ class SandboxCase(unittest.TestCase):
         path.write_text("---\n" + "\n".join(lines) + "\n---\n" + body + "\n", encoding="utf-8")
         return path
 
+    def unedited(self, path):
+        """List a note as written by the pipeline, with nothing of the user's in it."""
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+            import safe_write
+            if hasattr(safe_write, "remember"):   # not in older scripts
+                safe_write.remember(path.read_text(encoding="utf-8"), path.name)
+        return path
+
     def executable(self, path, text):
         path.write_text(text, encoding="utf-8")
         path.chmod(0o755)
