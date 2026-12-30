@@ -124,7 +124,12 @@ def report_left_alone(log):
 # ── Whose words are these? ────────────────────────────────────────────────────
 
 # Written by the converter, never by a source.
-_GENERATED = re.compile(r"^#{1,6} (?:Abstract|Main text|Figures and tables)$|^\[.*left out.*\]$")
+_GENERATED = re.compile(r"^#{1,6} (?:Abstract|Main text|Figures and tables)$")
+# These lines name parts of the paper. They count as the converter's only in its
+# exact words and if every name is in the source: the rest is a remark.
+_LEFT_OUT = re.compile(r"^\[(?:Left out from the end of the paper: (?P<titles>.+)\.|(?P<name>.+?) left out: (?:"
+                       r"its layout does not convert to plain text|it is an image in the source|"
+                       r"it cannot be written in one line|[\d,]+ words)\. See the original paper\.)\]$")
 # What people write in a note and a paper does not contain.
 _MARKUP = re.compile(r"\[\[|\]\]|==|~~|%%|`|\]\(|<!--|^\s*>|^\s*(?:[-*+]|\d+\.)\s+\[.?\]|(?:^|\s)#[^\W\d]|\*\*|\*\S|(?:^|\s)_\S")
 # Brackets and marks that one version of the converter writes and another does not.
@@ -161,10 +166,19 @@ def unaccounted(old, *sources):
             return not re.search(r"\S", piece) or _exact(piece) in exact
         return bare in short or len(bare) >= 20 and any(bare in w or _in_pieces(bare, w) for w in whole)
 
+    def in_source(name):
+        plain = re.sub(r"^(?:\d+(?:\.\d+)*|[A-Z])[.)]? ", "", name)   # without a section number
+        return plain in ("Table", "equation", "Acknowledgements") \
+            or any(found(n + end) for n in (name, plain) for end in ("", ".", ":"))
+
+    def left_out_line(text):
+        m = _LEFT_OUT.match(text)
+        return bool(m) and all(map(in_source, m["titles"].split("; ") if m["titles"] else [m["name"]]))
+
     foreign, before, text = [], "", ""
     for line in old.splitlines():
         before, text = text, line.strip()   # a paragraph can run over several lines
-        if not text or _exact(line) in exact or _GENERATED.match(text) or re.fullmatch(r"\|(?: ?:?-+:? ?\|)+", text):
+        if not text or _exact(line) in exact or _GENERATED.match(text) or left_out_line(text) or re.fullmatch(r"\|(?: ?:?-+:? ?\|)+", text):
             continue
         # A bold label at the start, a heading and a list mark are the converter's.
         text = re.sub(r"^\*\*([^*]+)\*\*", r"\1", re.sub(r"^#+ ", "", text))

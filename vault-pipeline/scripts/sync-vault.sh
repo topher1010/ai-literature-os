@@ -158,8 +158,8 @@ fi
 # embedding model). `update` first, and `embed` only if it succeeded. Never a
 # forced re-embed (`embed -f` / `--force`) here: it is global, wipes every
 # collection's vectors and re-bills the whole index. Note that --collection does
-# not actually scope update or embed in the pinned QMD (upstream #558): both
-# process every collection with pending work.
+# not actually scope update or embed in the pinned QMD (tobi/qmd#558, fixed
+# upstream later for embed): both process every collection with pending work.
 if [[ "$*" != *"--dry-run"* ]]; then
     echo "--- QMD update + embed ---" >> "$LOGFILE"
     if "$QMD_WRAPPER" update >> "$LOGFILE" 2>&1; then

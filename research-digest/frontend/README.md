@@ -12,13 +12,13 @@ Three pages:
 
 ## Setup
 
-1. **Apply the schema.** Run [`../pipeline/schema.sql`](../pipeline/schema.sql) in the Supabase SQL editor (tables, the `public_papers` view, unique indexes, RLS).
+1. **Apply the schema.** Run [`../pipeline/schema.sql`](../pipeline/schema.sql) in the Supabase SQL editor (tables, the `public_papers` view, unique indexes, RLS, and every permission).
 2. **Substitute Supabase credentials** in `app.js`, `library.js`, and `grants.js`:
    ```js
    const SUPABASE_URL = 'YOUR_SUPABASE_URL';
    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
    ```
-   Use your project URL and the publishable (anon) key. It is safe in browser code because RLS limits it to reads of the public tables; the server-side secret key is NOT and lives only in Vercel env vars.
+   Use your project URL and the publishable (anon) key. It is safe in browser code because the permissions in `schema.sql` limit it to reading the public tables and the view (the database's default permissions do not: apply the whole file). Whatever it can read is public; [`docs/responsible-use.md`](../../docs/responsible-use.md) lists it. The server-side secret key is NOT and lives only in Vercel env vars.
 3. **Branding.** Edit the `<title>`, `<meta name="description">`, `header-brand`, hero text and `<footer>` in the three HTML files, and add a `<link rel="canonical">` for your domain if you want one.
 4. **Deploy to Vercel.** Connect the repo with this folder as the root, set the environment variables below, deploy. `.vercelignore` keeps tests and repo docs out of the deployment.
 

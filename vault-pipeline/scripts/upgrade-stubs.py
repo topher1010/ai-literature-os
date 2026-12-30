@@ -33,7 +33,8 @@ see last_checked.py), so every eligible paper is eventually checked.
 
 Network failures (timeouts, dropped connections, 5xx) are logged and the paper
 is left as it is. The check is not recorded, so the paper comes first on the
-next run. They never abort the batch.
+next run. They never abort the batch. If PMC says that it has no full text and
+only Europe PMC, the backup, fails, the check counts.
 
 Required env: VAULT_DIR. Optional: LOG_DIR (default ${XDG_STATE_HOME:-~/.local/state}/ai-literature-os/logs).
 
@@ -78,9 +79,9 @@ _net = {"failed": False}
 
 
 def _note_net_error(e):
-    """A 4xx other than 429 is an answer (404: no full text there), not a
-    network failure."""
-    if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code != 429):
+    """404 (no full text there) and 400 (no such ID) are answers. A server that
+    is down, busy or blocks us (401, 403, 407, 408, 429) has not answered."""
+    if not (isinstance(e, HTTPError) and 400 <= e.code < 500 and e.code not in (401, 403, 407, 408, 429)):
         _net["failed"] = True
 
 FIELD_ORDER = [
@@ -153,8 +154,12 @@ def ncbi_get(endpoint, params):
     time.sleep(RATE_LIMIT_DELAY)
     try:
         with urlopen(url, timeout=30) as r:
-            return r.read().decode("utf-8", errors="replace")
-    except (OSError, HTTPException) as e:
+            text = r.read().decode("utf-8", errors="replace")
+        # An error page, an empty or a cut-off reply is not an answer either.
+        if ET.fromstring(text).tag.rsplit("}", 1)[-1] in ("html", "eFetchResult"):
+            raise ValueError("an error page instead of an answer")
+        return text
+    except (OSError, HTTPException, ET.ParseError, ValueError) as e:
         log(f"  Network error: {e}")
         _note_net_error(e)
         return None
@@ -262,8 +267,7 @@ def fetch_epmc_pmcid(pmid):
             data = json.loads(r.read().decode("utf-8", errors="replace"))
     except (OSError, HTTPException, json.JSONDecodeError) as e:
         log(f"  EPMC search: {e}")
-        if not isinstance(e, json.JSONDecodeError):
-            _note_net_error(e)
+        _note_net_error(e)
         return None
     results = (data.get("resultList") or {}).get("result") or []
     if not results:
@@ -299,13 +303,21 @@ def fetch_best_jats(pmid, known_pmcid=None):
             pmcid, src = epmc_pmcid, "epmc"   # EPMC earned the discovery
     if not pmcid:
         return None, None, None
+    failed_before, _net["failed"] = _net["failed"], False
     pmc_text = fetch_pmc_text(pmcid)
+    pmc_answered = not _net["failed"]
+    _net["failed"] |= failed_before
     if is_full_text(pmc_text):
         return pmc_text, src, pmcid
     # NCBI couldn't render a full body; last-ditch EPMC OA XML.
     epmc_text = fetch_epmc_fulltext(pmcid)
     if is_full_text(epmc_text):
         return epmc_text, "epmc", pmcid
+    if pmc_answered:
+        # PMC itself said that it has no full text, so the paper was checked. If a
+        # backup that is down counted as a failed check, papers whose publisher
+        # releases no text would come first every night and take every slot.
+        _net["failed"] = failed_before
     return None, None, pmcid
 
 

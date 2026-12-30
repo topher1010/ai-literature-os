@@ -63,7 +63,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 
 | Value | Meaning |
 |---|---|
-| `in-review` | Unpublished manuscript. **Never cite as published evidence.** |
+| `in-review` | Unpublished manuscript that [may be shared with the services used here](#unpublished-in-review-and-preprint-manuscripts). **Never cite as published evidence.** |
 | `preprint` | bioRxiv or medRxiv with a DOI; may or may not have a PMID. |
 | `in-press` | Accepted; may have a PMID; not final. |
 | (omitted) | Standard published paper. The default. |
@@ -98,7 +98,7 @@ Frontmatter is the search and navigation surface. The body is the evidence. The 
 - `upgrade-stubs.py` runs three phases each night: abstract-only stubs to JATS, PDF text to longer JATS, and publisher HTML to JATS whenever a real body appears.
 - `check-duplicates.py` only keeps a copy from the highest tier present, and only moves a file whose text is already in the kept copy. An abstract never replaces full text, and a long PDF copy never evicts a cleaner HTML or JATS copy.
 - Before a body is replaced, `text_compare.py` compares the two texts. If the new one lacks a section, a table or half of the old text, or if the old one holds anything that its sources do not account for (so the user may have written it), the old text stays and a `KEPT` line says why.
-- `jats_text.py` is the one converter from JATS XML, used by intake and both upgraders. It keeps all body text (including an introduction outside any titled section, which gets the heading "Main text"), figure legends, tables as Markdown, boxes, lists and appendices, in document order. From the end of the paper it keeps methods, data availability, abbreviations and Cochrane's study tables (a section over 10,000 words is replaced by a line that gives its title and length). The other sections there, such as acknowledgements and funding, are left out, and a last line names them. Images and the reference list are left out. A table that does not convert leaves a line that says so.
+- `jats_text.py` is the one converter from JATS XML, used by intake and both upgraders. It keeps all body text (including an introduction outside any titled section, which gets the heading "Main text"), figure legends, tables as Markdown, boxes, lists and appendices, in document order. From the end of the paper it keeps methods, data availability, abbreviations, figures and tables, and Cochrane's study tables (a section over 10,000 words is replaced by a line that gives its title and length). The other sections there, such as acknowledgements and funding, are left out, and a last line names them. Images and the reference list are left out. A table that does not convert leaves a line that says so.
 - Raised numbers never join what stands before them: a reference is written `[36]`, a power or footnote mark `^36`. Equations are written on one line with the brackets that keep their value, for example `(1/(x+1)) y`. An equation without a safe form is kept as TeX when the source has it, and otherwise leaves a line that says so.
 - Europe PMC is used to *discover* PMCIDs that PubMed has not linked yet; the text itself comes from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup.
 
@@ -138,7 +138,7 @@ Anything that writes into the vault must obey these. Past violations caused embe
 3. **Any write to paper frontmatter is a deliberate re-embedding event.** It changes the file hash and triggers a QMD re-embed.
    **The body belongs to the pipeline.** The nightly run can replace the text of a paper file with a better source, so users should keep their own notes in a separate file outside `$VAULT_DIR`. A script that replaces a body must go through `replace_body()` in `safe_write.py`, which saves the old file to `$NAV_DIR/replaced-notes/` first and changes nothing if it cannot, and must ask `keeps_content()` in `text_compare.py` before that. A new note is written with `create_note()`, which lists its text as unedited.
 4. **Sidecars are authoritative for volatile data.** `_related-papers.json` for neighbors, `_added-dates.json` for add dates, `_organism-facet.json` for organism. Never write these into frontmatter.
-5. **QMD `--collection` does not scope `embed` or `update`.** Upstream bug ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)). Cron ordering does the scoping. **Never combine `-f` (force) with `-c` (collection)**: the `-c` is dropped and `-f` wipes vectors globally.
+5. **QMD `--collection` does not scope `embed` or `update` in the pinned version.** For `embed` this was fixed upstream in May 2026 ([tobi/qmd#558](https://github.com/tobi/qmd/issues/558)), after the version used here. Until the pin moves, cron ordering does the scoping. **Never combine `-f` (force) with `-c` (collection)**: the `-c` is dropped and `-f` wipes vectors globally.
 6. **Every QMD call that can embed goes through `qmd-openrouter.sh`.** A bare `qmd embed` uses QMD's small local model; the patched store then refuses to mix dimensions.
 7. **Reviews and topic clusters are navigation aids, not evidence.** Cite primary papers, not the cluster file or the librarian's report.
 8. **In-review papers are never cited as published evidence.** The `status:` field exists to flag them.
@@ -233,7 +233,9 @@ A failed step does not stop the later ones. It writes an `ERROR: step '...' fail
 
 ### Unpublished, in-review and preprint manuscripts
 
-The automated pipeline handles published papers. For a manuscript:
+> **First check that the text may leave your computer.** The pipeline sends it to OpenRouter and Anthropic, the same night. Never add a manuscript you are reviewing for a journal or a funder, one under embargo, or anything with patient or other confidential data. Add your own or a colleague's unpublished manuscript only if every author agrees to that and no rule or agreement forbids it. See [`docs/responsible-use.md`](docs/responsible-use.md).
+
+The automated pipeline handles published papers. For a manuscript that passes this check:
 
 1. Place the file in `$SOURCE_DIR/manual/` and let the nightly conversion pick it up.
 2. Add a `status:` field to its frontmatter (`in-review`, `preprint` or `in-press`).
@@ -297,7 +299,7 @@ Example crontab in [`cron/example-crontab`](cron/example-crontab):
 | Sunday 9 AM | Research digest drift check, `bin/interest-drift.sh` (runs once a month) |
 | Sunday 9:15 AM | Research digest QC, `bin/digest-qc.sh` |
 
-**Critical ordering:** any other-collection re-embed must run *after* the vault re-embed. The `--collection` flag is ignored upstream; ordering is the only enforcement.
+**Critical ordering:** any other-collection re-embed must run *after* the vault re-embed. The pinned QMD ignores the `--collection` flag; ordering is the only enforcement.
 
 ## Recovery
 

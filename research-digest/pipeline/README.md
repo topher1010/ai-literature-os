@@ -261,4 +261,4 @@ Pure-function and stubbed tests, no network, no API keys, no database, under a s
 | `save_events` | One row per save click | `digest-stats.js` | frontend `/api/save` |
 | `topic_suggestions` | Monthly add/fade suggestions | frontend admin routes; Step 0 | `interest-drift.js` (insert); `/api/topic-decision`, Step 0 (conditional PATCH) |
 
-DDL and RLS in `schema.sql`.
+DDL, RLS and permissions in `schema.sql`. Visitors can only read, and the service key gets only what this table lists. A new table, view, sequence or function needs its own `REVOKE ALL` and `GRANT` lines there; `scripts/schema-permissions.test.js` fails without them.

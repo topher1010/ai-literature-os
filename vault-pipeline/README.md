@@ -98,7 +98,9 @@ refetch-fulltext.py --notices              # every paper with a PMID: retraction
 
 - It saves the old file to `$NAV_DIR/replaced-notes/` and keeps your tags and properties.
 - It leaves a note alone, and lists it as `KEPT`, if the note holds anything that PMC and PubMed do not account for; see [What happens to text you wrote in a note](#what-happens-to-text-you-wrote-in-a-note).
+- A note that you change while the command runs is left alone and reported as an `ERROR`, also with `--notices`. The next run does it.
 - An answer from PMC that is not an article (an error page, an empty reply) counts as "no answer", and the paper is tried again on the next run.
+- If PMC says that it has no full text and only Europe PMC, the backup, is down, PMC's answer counts. The paper is done, and the summary lists it under `no full text at PMC, Europe PMC silent`. To ask again later, use `--again` with the file names.
 - It asks NCBI for at most two papers per second. For more than about 100 papers, run it at night (US Eastern time) or at the weekend, as NCBI asks, and not while the nightly sync is running.
 - Stop it with Ctrl-C at any time. Progress is in `$NAV_DIR/_refetch.json`, and `--again` ignores it.
 - Every changed note is embedded again by the next sync, in both indexes, which is billed.

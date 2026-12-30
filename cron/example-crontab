@@ -8,8 +8,9 @@
 # CRITICAL ORDERING (Pipeline Contract item 5): if you have other QMD
 # collections (e.g. a folder of personal notes next to the vault), the
 # other-collection re-embed cron MUST run AFTER the science-vault re-embed.
-# `qmd embed --collection` is silently ignored upstream
-# (https://github.com/tobi/qmd/issues/558). Cron ordering is the only safety net.
+# The pinned QMD version silently ignores `embed --collection` (fixed upstream in
+# May 2026: https://github.com/tobi/qmd/issues/558). Until the pin moves, cron
+# ordering is the only safety net.
 #
 # QMD RULES for every scheduled job:
 #   - Always go through vault-pipeline/scripts/qmd-openrouter.sh, never bare

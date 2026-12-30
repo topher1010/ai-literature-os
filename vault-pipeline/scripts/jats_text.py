@@ -7,8 +7,8 @@ What it keeps, in document order and once each: every abstract, all text in the
 article body whether or not it sits inside a titled section (PNAS, JBC and
 Science put the introduction outside one), figure legends, tables as Markdown,
 boxes, lists, footnotes, equations as plain text, appendices, and from the end
-of the paper the methods, data availability, abbreviations and (Cochrane) the
-study tables. A table or an equation that does not convert is replaced by a line
+of the paper the methods, data availability, abbreviations, figures and tables,
+and (Cochrane) the study tables. A table or an equation that does not convert is replaced by a line
 that says so.
 
 What it leaves out: images, the reference list, and peer-review reports published
@@ -27,8 +27,9 @@ _SKIP = {"graphic", "inline-graphic", "media", "object-id", "alt-text", "long-de
 _BLOCKS = {"p", "sec", "fig", "fig-group", "table-wrap", "table-wrap-group", "table", "list", "def-list",
            "boxed-text", "disp-quote", "disp-formula", "disp-formula-group", "supplementary-material",
            "statement", "verse-group", "fn-group", "app", "app-group", "array", "speech"}
-_BACK_KEEP = re.compile(r"availab|data.sharing|method|appendi|abbreviat|glossary|characteristics of|data and analyses",
-                        re.IGNORECASE)
+# "Figures", "Figures and Tables": author manuscripts have all legends and tables there.
+_BACK_KEEP = re.compile(r"availab|data.sharing|method|appendi|abbreviat|glossary|characteristics of|data and analyses"
+                        r"|^figures?\b|^tables?\b", re.IGNORECASE)
 _MAX_BACK_WORDS = 10_000     # for one section at the end; study tables of a review can be ten times that
 _MIN_FULL_TEXT_WORDS = 150   # beyond the abstract; a short letter has more
 

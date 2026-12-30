@@ -83,9 +83,9 @@ The code was ported from a private system that runs unattended. The public histo
 No keys, network, database or packages to install. The digest needs Node 24; the vault pipeline needs Python 3.11 or later on Linux.
 
 ```bash
-(cd research-digest/pipeline && npm test)              # 155 tests
+(cd research-digest/pipeline && npm test)              # 160 tests
 (cd research-digest/frontend && npm test)              # 95 tests
-python3 -m unittest discover -s vault-pipeline/tests   # 137 tests
+python3 -m unittest discover -s vault-pipeline/tests   # 146 tests
 ```
 
 The Python tests run the real scripts on a made-up vault in a temporary folder. They cover text conversion, PubMed records, imports, PDF matching, dry runs, the duplicate check, safe writes and saved copies, failure reporting and the PaperQA2 index, not the whole pipeline. Without PyYAML, numpy or beautifulsoup4, the tests that need them are skipped and say so.
@@ -123,7 +123,7 @@ The first useful result is a small vault you can search with `/science-search` a
 Two patched files for [QMD](https://github.com/tobi/qmd), each fixing a real failure rather than adding a feature. They live in [`vault-pipeline/qmd-patches/`](vault-pipeline/qmd-patches/) and apply to a pinned upstream commit:
 
 - **OpenRouter transport that fails loudly** (`llm.ts`): embeddings go through the OpenAI-compatible API, and an outage stops the run instead of falling back to a local model whose vectors do not match.
-- **Narrow vec0 UNIQUE handling** (`store.ts`): an over-broad catch hid dimension-mismatch and marshaling errors. Tracked upstream as [tobi/qmd#558](https://github.com/tobi/qmd/issues/558).
+- **Narrow vec0 UNIQUE handling** (`store.ts`): an over-broad catch hid dimension-mismatch and marshaling errors.
 - **Refuse to drop the vector table on a dimension mismatch** (`store.ts`): a model migration needs an explicit `QMD_ALLOW_VEC_RECREATE=1`.
 - **Document upsert** (`store.ts`): a file deleted and re-created at the same path no longer aborts `qmd update` on a UNIQUE constraint.
 

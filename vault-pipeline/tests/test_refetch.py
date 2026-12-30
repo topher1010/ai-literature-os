@@ -30,7 +30,7 @@ PUBMED = ('<PubmedArticle><MedlineCitation><PMID>{0}</PMID><Article><Publication
 class Refetch(SandboxCase):
     def setUp(self):
         super().setUp()
-        self.asked, self.down, self.answer = [], False, None
+        self.asked, self.down, self.answer, self.meanwhile = [], False, None, lambda: None
         for n in (1, 2, 3):
             self.old(n)
 
@@ -41,7 +41,8 @@ class Refetch(SandboxCase):
             "tags": "\n  - mine  # a comment", "my_field": "kept", **fields})
 
     def run_it(self, *args):
-        def get(url, params=None):
+        def get(url, params=None, *waits):
+            self.meanwhile()
             if (params or {}).get("db") == "pubmed":
                 return "<PubmedArticleSet>" + "".join(PUBMED.format(p, "<PublicationType>Retracted Publication</PublicationType>" * (p == "2"))
                                        for p in params["id"].split(",")) + "</PubmedArticleSet>"
@@ -121,6 +122,110 @@ class Refetch(SandboxCase):
         out, code = self.run_it("--limit", "1")
         self.assertEqual(code, 0, out)
         self.assertIn("no full text: 1", out)
+
+    def test_the_converters_own_lines_are_not_taken_for_the_users_but_remarks_in_them_are(self):
+        end = "[Left out from the end of the paper: Figures and Tables; Funding.]"
+        table = "[Table 2 left out: it is an image in the source. See the original paper.]"
+        self.answer = article(1).replace("</article>", (
+            "<back><sec><title>Figures and Tables</title><table-wrap><label>Table 2</label></table-wrap></sec>"
+            "<sec><title>Funding</title><p>None.</p></sec></back></article>"))
+        for line, kept in ((end, False), (table, False), (end + "\n\nMy remark.", True), (end + " see [[Smith 2021]]", True),
+                           (end[:-1] + " Ask Li about this.]", True), (end[:-2] + "; ask Li for the data.]", True),
+                           (table + " values in [[My table]]", True), ("[I left out the controls here]", True)):
+            with self.subTest(line):
+                self.old(1, extra="\n\n" + line)
+                out, code = self.run_it("--again", "P1.md")
+                self.assertEqual(code, 0, out)
+                self.assertEqual("KEPT the text of P1.md" in out, kept, out)
+                self.assertEqual("**Figure 1** Legend 1." in (self.vault / "P1.md").read_text(), not kept)
+
+    def test_a_note_changed_during_the_run_is_left_alone_and_done_next_time(self):
+        """The vault is read at the start; the user writes in P2 while P1 is fetched."""
+        for name, args, change in (
+                ("a remark", (), lambda p: p.write_text(p.read_text() + "\nMy remark.\n")),
+                ("a property", (), lambda p: p.write_text(p.read_text().replace("my_field: kept", "my_field: new"))),
+                ("deleted", (), lambda p: p.unlink()),
+                ("a remark", ("--notices",), lambda p: p.write_text(p.read_text() + "\nMy remark.\n")),
+                ("a property", ("--notices",), lambda p: p.write_text(p.read_text().replace("my_field: kept", "my_field: new"))),
+                ("deleted", ("--notices",), lambda p: p.unlink())):
+            with self.subTest(name, args=args):
+                (self.nav / "_refetch.json").unlink(missing_ok=True)
+                for n in (1, 2, 3):
+                    self.old(n)
+                note, after = self.vault / "P2.md", []
+
+                def meanwhile():
+                    if not after:
+                        change(note)
+                        after.append(note.read_bytes() if note.exists() else None)
+                self.meanwhile = meanwhile
+                out, code = self.run_it(*args)
+                self.assertEqual(note.read_bytes() if note.exists() else None, after[0], out)
+                self.assertEqual(code, 1, out)
+                self.assertIn("P2.md was changed while this command was running", out)
+                for other in ("P1.md", "P3.md"):   # the rest is done
+                    self.assertIn("type: review", (self.vault / other).read_text())
+                if note.exists():   # and so is this one, the next time
+                    out, code = self.run_it(*args)
+                    self.assertEqual(code, 0, out)
+                    self.assertTrue("retracted: true" in note.read_text() or "KEPT the text of P2.md" in out, out)
+                    self.assertTrue("My remark." in note.read_text() or "my_field: new" in note.read_text())
+
+    ABSTRACT_ONLY = "<article><front><article-meta><abstract><p>Only this.</p></abstract></article-meta></front></article>"
+
+    def test_a_cached_file_without_full_text_is_not_used(self):
+        cache = self.nav / "refetch-cache"
+        cache.mkdir()
+        for n, content in ((1, self.ABSTRACT_ONLY), (2, "<html>Service unavailable")):
+            with self.subTest(content[:10]):
+                (cache / f"PMC{n}.xml").write_text(content)
+                out, code = self.run_it("--again", f"P{n}.md")
+                self.assertEqual((self.asked.pop(), code), (str(n), 0), out)
+                self.assertIn(f"intro{n}word5 ", (self.vault / f"P{n}.md").read_text())
+
+    def outage(self, *args, pmc=None, backup=None):
+        """`pmc` and `backup` say what each server does with a PMC number: return a text, or raise."""
+        asked = {"pmc": [], "backup": []}
+
+        def get(url, params=None, *waits):
+            if (params or {}).get("db") == "pubmed":
+                return "<PubmedArticleSet></PubmedArticleSet>"
+            which = "pmc" if params else "backup"
+            n = int(params["id"] if params else url.split("/")[-2][3:])
+            asked[which].append(n)
+            answer = (pmc if params else backup)(n)
+            if answer is None:
+                raise no_answer("HTTP Error 500")
+            return answer
+        no_answer = type("NoAnswer", (Exception,), {})
+        out, code = self.run_inside("refetch-fulltext.py", *args, get=get, NoAnswer=no_answer)
+        return out, code, asked
+
+    def test_pmcs_answer_counts_when_only_the_backup_is_down(self):
+        for n in range(4, 13):
+            self.old(n)
+        for name, broken in (("no answer", None), ("an error page", "<html>down</html>")):
+            with self.subTest(name):
+                (self.nav / "_refetch.json").unlink(missing_ok=True)
+                out, code, asked = self.outage(pmc=lambda n: article(12) if n == 12 else self.ABSTRACT_ONLY,
+                                               backup=lambda n: broken)
+                self.assertEqual((code, len(asked["pmc"]), len(asked["backup"])), (0, 12, 3), out)
+                self.assertIn("no full text at PMC, Europe PMC silent: 11", out)
+                self.assertIn("intro12word5 ", (self.vault / "P12.md").read_text())
+        self.assertIn("0 papers from PMC to do, 12 already done", self.outage()[0])
+
+    def test_an_outage_of_pmc_is_no_answer_whatever_the_backup_says(self):
+        for n in range(4, 13):
+            self.old(n)
+        for name, backup in (("backup down too", lambda n: None), ("backup has only the abstract", lambda n: self.ABSTRACT_ONLY)):
+            with self.subTest(name):
+                out, code, asked = self.outage(pmc=lambda n: None, backup=backup)
+                self.assertEqual((code, len(asked["pmc"])), (1, 5), out)
+                self.assertIn("Stopped after 5 failures in a row", out)
+                self.assertFalse((self.nav / "_refetch.json").exists())
+        out, code, _ = self.outage("--limit", "1", pmc=lambda n: None, backup=article)   # the backup has the text
+        self.assertEqual(code, 0, out)
+        self.assertIn("updated: 1", out)
 
     def test_notices_only(self):
         pdf = self.note("Pdf.md", "Text of a PDF.", pmid=2, enrichment_status="pubmed", full_text="true", type="letter")

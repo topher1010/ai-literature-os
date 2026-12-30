@@ -45,7 +45,7 @@ class OwnText(SandboxCase):
                          full_text="false" if status == "abstract-only" else "true")
 
     def refetch(self, *args):
-        return self.run_inside("refetch-fulltext.py", "--again", *args, get=lambda url, params=None:
+        return self.run_inside("refetch-fulltext.py", "--again", *args, get=lambda url, params=None, *waits:
                                PUBMED if (params or {}).get("db") == "pubmed" else XML)
 
     def nightly(self):

@@ -2,11 +2,33 @@
 
 ## Unreleased
 
+### Security fix: visitors could change the digest's saved papers
+
+If you run the research digest, paste this into the Supabase SQL editor now:
+
+```sql
+REVOKE INSERT, UPDATE, DELETE ON public.public_papers FROM PUBLIC, anon, authenticated;
+```
+
+If Supabase answers that `public_papers` does not exist, your database is from the first version of this file; follow the upgrade steps at the top of `schema.sql`.
+
+`schema.sql` did not say who may write to the `public_papers` view and left it to the project's default permissions. In Supabase projects with the older defaults, anyone could add, change and delete saved papers with the key that is in the web page. In projects with the newer defaults (for new projects since May 30, 2026), most pages and the weekly run could not use the database at all.
+
+- **Then run the whole new `schema.sql`.** It can be run again on an existing database and keeps your data. It now starts by removing every permission on each table, view and sequence, and gives visitors reading only and the service key only what the pipeline and the site use. Scripts of your own that use the service key for something else may need a `GRANT`.
+- **Look at your saved papers** for entries that you did not add. Nothing records who made a change.
+- A test checks that every object in the file has explicit permissions.
+
+### Unpublished manuscripts, your findings, and what is public
+
+- **Unpublished manuscripts:** the instructions for adding them now start with the check whether their text may be sent to OpenRouter and Anthropic, in `ARCHITECTURE.md` and in `/add-papers`, as `docs/responsible-use.md` already asked.
+- **`key_findings` that you wrote** are saved to `$NAV_DIR/replaced-notes/`, with the whole note, before tagging replaces them.
+- **Corrected statements:** the whole digest site is public, not only the curated picks; macOS is not tested; QMD's `embed --collection` was fixed upstream after the version used here.
+
 ### Text that was missing (do this once if your vault is older than December 30, 2026)
 
 **`refetch-fulltext.py --dry-run`, then `refetch-fulltext.py`.** Papers from PubMed Central could lack their introduction, all figure legends and tables. The command fetches them again, saves the old files and keeps your tags and properties. Then run `refetch-fulltext.py --notices` to flag retracted papers. If you never write in your paper notes, also run `refetch-fulltext.py --unedited` once: without it, papers that came from a PDF or a publisher page before this version keep their text, because nothing shows whether you edited it. Changed notes are embedded again, which is billed. If you also need the PaperQA2 rebuild described below, do it after this. See [`vault-pipeline/README.md`](vault-pipeline/README.md#re-fetching-papers-you-already-have).
 
-- **Whole papers.** `jats_text.py` replaces three copies of the converter. It keeps text outside titled sections, legends, tables, boxes and appendices, in order and once. On 135 open-access papers from 12 journals, words kept from the article body went from 83% (Science) and 88% (PNAS) to 100%. Data availability and Cochrane's study tables are kept too; other sections at the end are named in a last line.
+- **Whole papers.** `jats_text.py` replaces three copies of the converter. It keeps text outside titled sections, legends, tables, boxes and appendices, in order and once. On 135 open-access papers from 12 journals, words kept from the article body went from 83% (Science) and 88% (PNAS) to 100%. Data availability, Cochrane's study tables, and the "Figures" or "Figures and Tables" section at the end of author manuscripts are kept too; other sections at the end are named in a last line.
 - **Numbers and equations keep their value.** A reference number is always apart from the word or value before it (`0.05.[36]`, not `0.0536`), powers are marked (`10^-3`), and equations keep their brackets. An equation that has no safe form in one line leaves a line that says so.
 - **What you write in a note is never replaced.** If a note holds anything that its source does not account for, even one word, its text is left alone and the note is listed (`KEPT`). See [`vault-pipeline/README.md`](vault-pipeline/README.md#what-happens-to-text-you-wrote-in-a-note).
 - **Corrections, retraction notices, comments, replies and supplements** are no longer filed as the paper they are about, and that paper can still be added. A PubMed record is accepted only if its abstract is in the text.
@@ -15,6 +37,15 @@
 - **PDFs are matched by title, authors and text**, not by the first DOI printed in them. A PDF that does not match stays separate, with a `WARNING`. A PDF with almost no text (a scan) never fills a paper and gets no note; image markers and repeated lines do not count as text. Another PDF under an old file name is a new document.
 - **Upgrades compare content.** A new version that lacks a section, a table or half of the old text is refused.
 - **Failed lookups are retried** also when the PMC number is known, by the nightly job and by adding the paper again. An error page or an empty reply counts as a failed lookup, not as "no full text".
+- **An outage of Europe PMC's full-text service no longer blocks the rest.** Europe PMC is only the backup, so when PMC says that it has no full text, that counts. Before, `refetch-fulltext.py` stopped after five such papers, and papers without open full text came first in the nightly check every night and could take every place in it. An outage of PMC itself still counts as no answer. Being blocked (HTTP 403), an error page, an empty reply and a cut-off reply now do too, also when the nightly checks look up a paper's PMC number or a preprint's published version.
+- **If you already ran `refetch-fulltext.py`,** this fetches again only the papers whose figures or tables section was left out (GNU grep and xargs):
+
+  ```bash
+  grep -lZiE '^\[Left out from the end of the paper:(.*;)? (figure|table)' "$VAULT_DIR"/*.md | xargs -0 -r refetch-fulltext.py --again
+  ```
+
+- **A note that you change while `refetch-fulltext.py` runs** is left alone and done on the next run, also with `--notices`. Before, your change was overwritten, and `--notices` kept no copy.
+- **A downloaded file that holds only an abstract** is never used as full text by `refetch-fulltext.py`, whatever put it into the cache.
 - **Imports report what is missing.** DOIs in RIS files and `--file` lists are looked up, an accession number counts as a PMID only if the title matches, and `add-paper.py` exits 1 if anything was not found. `convert-vault.py` handles `.PDF` and same-named files in different folders, and exits 1 if a file could not be converted.
 - **The duplicate check** gives the kept copy the tags, key findings and properties of the copy it moves, multi-line ones included.
 - **An unfinished PaperQA2 `--rebuild`** stays beside the index in use and goes on at the next `--rebuild`. An index that cannot be read is an `ERROR`; it no longer starts a full, billed rebuild by itself.

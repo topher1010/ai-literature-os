@@ -24,7 +24,9 @@
 #
 # Tags already in the note are kept and the new ones are added to them, whatever
 # form they are written in. key_findings and integrated are replaced: they belong
-# to the pipeline. A note whose frontmatter is not valid YAML is reported and
+# to the pipeline. If the old findings are not sentences of the paper's own text
+# (you may have written them), the note is first saved to
+# $NAV_DIR/replaced-notes/; without that copy it is left alone. A note whose frontmatter is not valid YAML is reported and
 # left alone, before the model is called; it does not use up a place in a batch.
 #
 # Usage:
@@ -269,7 +271,7 @@ import re, json, sys
 from pathlib import Path
 from datetime import date
 from frontmatter_yaml import field_values, listed_words, load_note, quoted, replace_fields
-from safe_write import write_text
+from safe_write import NoteNotWritten, save_copy, write_text
 
 MAX_TAGS, MAX_TAG_LEN = 15, 60
 MAX_FINDINGS, MAX_FINDING_LEN = 10, 600
@@ -331,6 +333,7 @@ try:
     # The user's tags come first and stay as written; a new one is added only if
     # it is not there in any capitalisation.
     all_tags = listed_words(field_values(fm_text).get("tags"))
+    old_fm, old_findings = fm_text, field_values(fm_text).get("key_findings") or []
     have = {t.lower() for t in all_tags}
     all_tags += [t for t in tags if t not in have]
     tag_list = "[" + ", ".join(quoted(t) for t in all_tags) + "]"
@@ -348,6 +351,20 @@ if dry_run:
     print(f"      tags: {tag_list}")
     print("      key_findings: " + " | ".join(key_findings[:2]) + " ...")
     sys.exit(0)
+
+# Findings taken from the abstract at intake are usually still in the text. Anything else
+# would be gone: findings the user wrote, or comments between them.
+letters = lambda t: re.sub(r"[\W_]+", "", str(t).lower())   # PubMed and PMC space and mark numbers differently
+body = letters(after_fm)
+old_findings = old_findings if isinstance(old_findings, list) else [old_findings]
+kept_lines = set(fm_text.splitlines())
+if any(letters(f) not in body for f in old_findings) \
+        or any(line.lstrip().startswith("#") and line not in kept_lines for line in old_fm.splitlines()):
+    try:
+        print(f"    Previous key_findings are not word for word in the paper's text; the note is saved to {save_copy(filepath)}")
+    except NoteNotWritten as e:
+        print(f"    ERROR: {filepath.name} left alone: {e}", file=sys.stderr)
+        sys.exit(1)
 
 write_text(filepath, "---\n" + fm_text + "\n---" + after_fm)
 print(f"    Patched: tags={len(all_tags)}, findings={len(key_findings)}")
