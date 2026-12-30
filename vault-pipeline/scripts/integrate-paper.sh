@@ -352,15 +352,16 @@ if dry_run:
     print("      key_findings: " + " | ".join(key_findings[:2]) + " ...")
     sys.exit(0)
 
-# Findings taken from the abstract at intake are still in the text. Anything else
+# Findings taken from the abstract at intake are usually still in the text. Anything else
 # would be gone: findings the user wrote, or comments between them.
-body = " ".join(after_fm.split())
+letters = lambda t: re.sub(r"[\W_]+", "", str(t).lower())   # PubMed and PMC space and mark numbers differently
+body = letters(after_fm)
 old_findings = old_findings if isinstance(old_findings, list) else [old_findings]
 kept_lines = set(fm_text.splitlines())
-if any(" ".join(str(f).split()) not in body for f in old_findings) \
+if any(letters(f) not in body for f in old_findings) \
         or any(line.lstrip().startswith("#") and line not in kept_lines for line in old_fm.splitlines()):
     try:
-        print(f"    Previous key_findings are not from the paper's text; the note is saved to {save_copy(filepath)}")
+        print(f"    Previous key_findings are not word for word in the paper's text; the note is saved to {save_copy(filepath)}")
     except NoteNotWritten as e:
         print(f"    ERROR: {filepath.name} left alone: {e}", file=sys.stderr)
         sys.exit(1)
