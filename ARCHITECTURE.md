@@ -214,7 +214,7 @@ For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` 
 6. **Stub upgrade.** `upgrade-stubs.py`, the three phases above (up to 10 per night).
 7. **Preprint upgrade.** `upgrade-preprints.py` checks whether a preprint has been published (up to 5).
 8. **Preprint JATS retry.** Up to 5 abstract-only bioRxiv or medRxiv stubs are re-fetched with `add-paper.py --biorxiv` (bioRxiv rate-limits, so a fetch that failed at intake gets another chance).
-9. **Integrate.** `integrate-paper.sh` sends each new paper to `claude -p` with zero tools and gets back JSON with `tags` and `key_findings`; the script validates the JSON and patches that paper's frontmatter (up to 20 per night).
+9. **Integrate.** `integrate-paper.sh` sends each new paper to `claude -p` with zero tools and gets back JSON with `tags` and `key_findings`; the script validates the JSON and patches that paper's frontmatter (up to 20 per night). Tags already in the note are kept and the new ones added; `key_findings` belongs to the pipeline and is replaced. A note whose frontmatter is not valid YAML gets an `ERROR` line and is left alone.
 10. **Re-embed.** `qmd-openrouter.sh update`, then `embed` only if `update` succeeded. Never a forced re-embed. Then two storage checks: vec0 row-count parity and per-document chunk gaps.
 11. **Relate.** `relate-papers.sh` rebuilds `_related-papers.json`.
 12. **Cluster and index.** `cluster-vault-graph.py full-run`, then `generate-index.py`.

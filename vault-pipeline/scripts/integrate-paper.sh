@@ -22,13 +22,19 @@
 # vanishes mid-run (CLI self-update), the script re-resolves and retries that
 # paper once. A failed paper is logged and skipped; the batch continues.
 #
+# Tags already in the note are kept and the new ones are added to them, whatever
+# form they are written in. key_findings and integrated are replaced: they belong
+# to the pipeline. A note whose frontmatter is not valid YAML is reported and
+# left alone, before the model is called; it does not use up a place in a batch.
+#
 # Usage:
 #   integrate-paper.sh FILE [FILE ...]       # Integrate specific files
 #   integrate-paper.sh --batch [N]           # Integrate up to N unintegrated papers (default 3)
 #   integrate-paper.sh --dry-run FILE        # Preview without writing
 #   integrate-paper.sh --force FILE          # Re-integrate even if already done
 #
-# Required env: VAULT_DIR. Optional: LOG_DIR, CLAUDE_BIN, INTEGRATE_MODEL.
+# Required env: VAULT_DIR. Optional: LOG_DIR, CLAUDE_BIN, INTEGRATE_MODEL,
+# VENV_PYTHON (needs PyYAML; default ~/.venvs/ai-literature-os/bin/python, else python3).
 
 set -euo pipefail
 
@@ -79,6 +85,29 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# ── Frontmatter check ───────────────────────────────────────────────────────
+
+PYTHON="${VENV_PYTHON:-$HOME/.venvs/ai-literature-os/bin/python}"
+[[ -x "$PYTHON" ]] || PYTHON=python3
+if ! "$PYTHON" -c 'import yaml' 2>/dev/null; then
+    echo "FATAL: PyYAML not found for $PYTHON (pip install -r vault-pipeline/requirements.txt); integrate-paper aborted" | tee -a "$LOG_FILE" >&2
+    exit 1
+fi
+
+header_ok() {  # <file>: false, with an ERROR line, if the note must be left alone
+    local why
+    why=$(PYTHONPATH="$SCRIPT_DIR" "$PYTHON" -c '
+import sys, pathlib
+from frontmatter_yaml import field_values, listed_words, load_note
+try:
+    listed_words(field_values(load_note(pathlib.Path(sys.argv[1]))[0]).get("tags"))
+except (OSError, ValueError) as e:
+    print(e)
+    sys.exit(1)' "$1" 2>&1 < /dev/null) && return 0
+    echo "    ERROR: $(basename "$1") left alone: $why" | tee -a "$LOG_FILE"
+    return 1
+}
+
 # ── Batch mode: find unintegrated papers ────────────────────────────────────
 
 if $BATCH_MODE; then
@@ -87,6 +116,7 @@ if $BATCH_MODE; then
         if ! $FORCE && grep -q "^integrated:" "$f" 2>/dev/null; then
             continue
         fi
+        header_ok "$f" || continue
         FILES+=("$f")
         if [[ ${#FILES[@]} -ge $MAX_BATCH ]]; then
             break
@@ -162,6 +192,8 @@ for filepath in "${FILES[@]}"; do
         continue
     fi
 
+    $BATCH_MODE || header_ok "$filepath" || continue
+
     PAPER_TEXT=$(head -800 "$filepath")
 
     UNTRUSTED_ID=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
@@ -232,10 +264,11 @@ ${PAPER_TEXT}
     JSON_FILE=$(mktemp)
     printf '%s\n' "$JSON" > "$JSON_FILE"
     PATCH_STATUS=0
-    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$filepath" "$JSON_FILE" "$DRY_RUN" << 'PYPATCH' 2> >(tee -a "$LOG_FILE" >&2) || PATCH_STATUS=$?
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$PYTHON" - "$filepath" "$JSON_FILE" "$DRY_RUN" << 'PYPATCH' 2> >(tee -a "$LOG_FILE" >&2) || PATCH_STATUS=$?
 import re, json, sys
 from pathlib import Path
 from datetime import date
+from frontmatter_yaml import field_values, listed_words, load_note, quoted, replace_fields
 from safe_write import write_text
 
 MAX_TAGS, MAX_TAG_LEN = 15, 60
@@ -246,7 +279,6 @@ BREAKS_RE = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+')
 
 filepath = Path(sys.argv[1])
 dry_run = sys.argv[3] == "true"
-text = filepath.read_text(encoding="utf-8", errors="replace")
 
 try:
     with open(sys.argv[2], encoding="utf-8") as fh:
@@ -294,49 +326,31 @@ if not tags or not key_findings:
     print("    ERROR: no valid tags or no valid key_findings in reply", file=sys.stderr)
     sys.exit(1)
 
-def q(value):
-    return json.dumps(value, ensure_ascii=False)
+try:
+    fm_text, after_fm = load_note(filepath)
+    # The user's tags come first and stay as written; a new one is added only if
+    # it is not there in any capitalisation.
+    all_tags = listed_words(field_values(fm_text).get("tags"))
+    have = {t.lower() for t in all_tags}
+    all_tags += [t for t in tags if t not in have]
+    tag_list = "[" + ", ".join(quoted(t) for t in all_tags) + "]"
+    fm_text = replace_fields(fm_text, {
+        "key_findings": "key_findings:\n" + "\n".join(f"  - {quoted(f)}" for f in key_findings),
+        "tags": f"tags: {tag_list}",
+        "integrated": f"integrated: {date.today()}",
+    })
+except ValueError as e:
+    print(f"    ERROR: {filepath.name} left alone: {e}", file=sys.stderr)
+    sys.exit(1)
 
 if dry_run:
     print(f"    [DRY RUN] Would patch {filepath.name}:")
-    print("      tags: [" + ", ".join(q(t) for t in tags) + "]")
+    print(f"      tags: {tag_list}")
     print("      key_findings: " + " | ".join(key_findings[:2]) + " ...")
     sys.exit(0)
 
-fm_match = re.match(r'^---\s*\n(.*?)\n---', text, re.DOTALL)
-if not fm_match:
-    print("    ERROR: No frontmatter found", file=sys.stderr)
-    sys.exit(1)
-
-fm_text = fm_match.group(1)
-after_fm = text[fm_match.end():]
-
-new_fields = {}
-new_fields["tags"] = "[" + ", ".join(q(t) for t in tags) + "]"
-new_fields["integrated"] = str(date.today())
-
-existing_kf = re.search(r'^key_findings:\s*\[(.+?)\]', fm_text, re.MULTILINE | re.DOTALL)
-if key_findings:
-    kf_yaml = "key_findings:\n" + "\n".join(f'  - {q(f)}' for f in key_findings)
-    if existing_kf or re.search(r'^key_findings:', fm_text, re.MULTILINE):
-        fm_text = re.sub(r'^key_findings:.*?(?=^\w|\Z)', '', fm_text, flags=re.MULTILINE | re.DOTALL)
-    fm_text = fm_text.rstrip() + "\n" + kf_yaml + "\n"
-
-tags_yaml = "tags: " + new_fields["tags"]
-if re.search(r'^tags:', fm_text, re.MULTILINE):
-    fm_text = re.sub(r'^tags:.*$', lambda _m: tags_yaml, fm_text, flags=re.MULTILINE)
-else:
-    fm_text = fm_text.rstrip() + "\n" + tags_yaml + "\n"
-
-int_yaml = "integrated: " + new_fields["integrated"]
-if re.search(r'^integrated:', fm_text, re.MULTILINE):
-    fm_text = re.sub(r'^integrated:.*$', int_yaml, fm_text, flags=re.MULTILINE)
-else:
-    fm_text = fm_text.rstrip() + "\n" + int_yaml + "\n"
-
-new_text = "---\n" + fm_text.strip() + "\n---" + after_fm
-write_text(filepath, new_text)
-print(f"    Patched: tags={len(tags)}, findings={len(key_findings)}")
+write_text(filepath, "---\n" + fm_text + "\n---" + after_fm)
+print(f"    Patched: tags={len(all_tags)}, findings={len(key_findings)}")
 PYPATCH
     rm -f "$JSON_FILE"
     if [ "$PATCH_STATUS" -ne 0 ]; then

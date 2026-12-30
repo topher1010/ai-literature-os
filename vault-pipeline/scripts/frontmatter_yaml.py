@@ -120,3 +120,87 @@ def append_field(lines, key, val):
         lines.append(f"{key}: {json.dumps(val, ensure_ascii=False, default=str)}")
     else:
         lines.append(f"{key}: {yaml_scalar(val)}")
+
+
+# ── Editing a note that the user may also have edited ─────────────────────────
+#
+# A field can be written on one line, as a block list (how Obsidian writes
+# lists), across several lines, or not at all, so a line regex cannot replace
+# it. These functions need PyYAML and raise ValueError, with a reason, for a
+# note that should be left alone.
+
+NOTE_RE = re.compile(r'^---\s*\n(.*?)\n---', re.DOTALL)
+
+
+def load_note(path):
+    """(frontmatter text, everything after it) of a note whose frontmatter is
+    valid YAML."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise ValueError(f"not UTF-8 text ({e.reason} at byte {e.start})") from e
+    m = NOTE_RE.match(text)
+    if not m:
+        raise ValueError("no frontmatter found")
+    _field_nodes(m.group(1))
+    return m.group(1), text[m.end():]
+
+
+def _field_nodes(fm_text):
+    """[(name, first line)] of the top-level fields, in order."""
+    import yaml
+    try:
+        root = yaml.compose(fm_text, Loader=yaml.BaseLoader)
+    except yaml.YAMLError as e:
+        raise ValueError(f"frontmatter is not valid YAML: {one_line(e)}") from e
+    if not isinstance(root, yaml.MappingNode) or root.flow_style \
+            or not all(isinstance(key, yaml.ScalarNode) for key, _ in root.value):
+        raise ValueError("frontmatter is not a list of `name: value` lines")
+    fields = [(key.value, key.start_mark.line) for key, _ in root.value]
+    names = [name for name, _ in fields]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise ValueError(f"frontmatter has the same field twice: {', '.join(twice)}")
+    return fields
+
+
+def field_values(fm_text):
+    """The frontmatter as a dict. Every value is a string, list or dict exactly
+    as written; nothing is turned into a date or a number."""
+    import yaml
+    try:
+        return yaml.load(fm_text, Loader=yaml.BaseLoader)
+    except yaml.YAMLError as e:
+        raise ValueError(f"frontmatter cannot be read: {one_line(e)}") from e
+
+
+def listed_words(value):
+    """A tags-like field as a list of strings: a list, `a, b`, or empty."""
+    if value is None:
+        return []
+    items = value.split(",") if isinstance(value, str) else value
+    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+        raise ValueError("tags is not a plain list")
+    return [i.strip() for i in items if i.strip() not in ("", "~", "null")]
+
+
+def replace_fields(fm_text, blocks):
+    """Replace whole fields, however they are written, with `blocks`
+    {name: YAML line(s)}; a missing field is added at the end. The result is
+    parsed again, and refused if it is not valid or if any other field changed."""
+    lines = fm_text.split("\n")
+    fields = _field_nodes(fm_text)
+    ends = [line for _, line in fields[1:]] + [len(lines)]
+    for (name, start), end in reversed(list(zip(fields, ends))):
+        if name in blocks:
+            while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].startswith("#")):
+                end -= 1   # blank lines and comments before the next field stay
+            lines[start:end] = [blocks[name]]
+    present = {name for name, _ in fields}
+    lines += [block for name, block in blocks.items() if name not in present]
+    new_text = "\n".join(lines)
+    _field_nodes(new_text)
+    old, new = field_values(fm_text), field_values(new_text)
+    if {k: v for k, v in old.items() if k not in blocks} != {k: v for k, v in new.items() if k not in blocks}:
+        raise ValueError("replacing " + ", ".join(blocks) + " would change another field")
+    return new_text
