@@ -170,6 +170,8 @@ Drop PDFs into `$SOURCE_DIR/`. Then run:
 ./sync-vault.sh
 ```
 
+**Duplicates.** The sync keeps one copy of each paper. When two files share a PMID or a DOI, or have the same full title and only one has a PMID, it keeps the better copy and moves the other to `$NAV_DIR/removed-duplicates/`. Nothing is deleted: move a file back into the vault to undo, or empty the folder when you are sure. When the files may be different papers (for example their DOIs differ), it moves nothing and writes an `UNCERTAIN DUPLICATE` line to `sync-vault.log` for you to decide. To see what it would do first, run `./check-duplicates.py --auto-resolve --dry-run`. Keep `NAV_DIR` outside `VAULT_DIR`.
+
 The first run on a real vault will be slow (proportional to paper count + your network bandwidth for PMC fetches and embedding API calls). Subsequent runs are incremental.
 
 ## Step 7: Wire up cron

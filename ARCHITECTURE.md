@@ -116,6 +116,7 @@ Three layers of pull-based navigation. The vault is the data; this is how you fi
 | `_topic-bridges.md` | `cluster-vault-graph.py` | Papers that bridge two or more clusters. |
 | `_topic-other.md` | `cluster-vault-graph.py` | Papers with no embedding yet. Growth here is an embedding problem, not a clustering one. |
 | `paperqa-index/` | `paperqa-index.py` | PaperQA2's `.pkl` index. Tracks body-text sha256 per file, so full-text upgrades trigger a re-index and frontmatter-only edits do not. |
+| `removed-duplicates/` | `check-duplicates.py` | Copies the duplicate check took out of the vault. Move a file back to undo. |
 | `health-reports/` | vault librarian | Dated health reports (the default `REPORT_DIR`). |
 
 ## The Pipeline Contract: hard rules
@@ -204,7 +205,7 @@ Per paper: resolve DOIs and URLs to PMIDs (anything unrecognized is skipped, bec
 For paywalled papers. Drop PDFs into `$SOURCE_DIR`. The nightly `sync-vault.sh` then runs:
 
 1. **Convert.** Docling extracts text and structure (pdftotext as fallback). A PDF whose DOI is already in the vault with full text is skipped; one that matches an abstract-only stub fills it in.
-2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` by PMID, DOI and title; the canonical copy is chosen by PMID, full-text tier, integration, word count, then filename length.
+2. **Dedup, pass 1.** `check-duplicates.py --auto-resolve` by PMID, DOI and title; the canonical copy is chosen by PMID, full-text tier, integration, word count, then filename length. The other copies move to `$NAV_DIR/removed-duplicates/`; nothing is deleted. Files with different DOIs or PMIDs, or that match on title alone with conflicting years or authors, are reported as `UNCERTAIN DUPLICATE` and left in place.
 3. **Enrich from PubMed.** `enrich-paper.py` searches by PMID, DOI, author and page, author and keywords, title, filename, then author alone. Every non-DOI match must share an author surname, and the PubMed title must appear in the body. Unenriched is better than falsely matched.
 4. **LLM fallback.** `enrich-llm.py` sends the first 60 lines of a `failed` paper to `claude -p` (Sonnet, zero tools) for title, authors, year, journal and DOI (up to 3 per night).
 5. **Dedup, pass 2.** Enrichment cleans the noisy Docling title, so a title match against an existing copy can now succeed.

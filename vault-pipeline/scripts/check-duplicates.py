@@ -20,13 +20,21 @@ Usage:
     # Print registry stats only
     python check-duplicates.py --stats
 
-    # Auto-resolve: keep best canonical, delete others
+    # Auto-resolve: keep the best copy, move the others out of the vault
     python check-duplicates.py --auto-resolve
 
     # Preview an auto-resolve; changes nothing
     python check-duplicates.py --auto-resolve --dry-run
 
-Required env: VAULT_DIR.
+Required env: VAULT_DIR. Optional: NAV_DIR (default: $VAULT_DIR/../nav).
+
+Auto-resolve never deletes. The copies it removes from the vault are moved to
+$NAV_DIR/removed-duplicates/, which must be outside VAULT_DIR; move a file back
+to undo. Files are moved only when nothing contradicts that they are the same
+paper. A group is reported as UNCERTAIN and left in place when two files in it
+have different DOIs or different PMIDs, or when only the title matches and the
+years are more than one apart or the author lists share no surname. Titles are
+compared in full: two papers in a series can share a long opening.
 
 Canonical-pick scoring (see pick_canonical) is metadata-driven:
 PMID > full-text tier (fulltext_tier.py) > integrated > word_count > filename
@@ -44,13 +52,17 @@ can a title match against an existing canonical copy succeed.
 
 import os
 import re
+import shutil
 import sys
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
 from fulltext_tier import fulltext_tier
 
 VAULT_DIR = Path(os.environ.get("VAULT_DIR") or sys.exit("ERROR: VAULT_DIR not set in environment")).expanduser()
+NAV_DIR = Path(os.environ.get("NAV_DIR") or VAULT_DIR.parent / "nav").expanduser()
+REMOVED_DIR = NAV_DIR / "removed-duplicates"
 FRONTMATTER_RE = re.compile(r'^---\s*\n(.*?)\n---', re.DOTALL)
 
 
@@ -67,6 +79,7 @@ def parse_frontmatter(path: Path) -> dict:
     fm = {
         "pmid": None, "doi": None, "type": None, "title": None,
         "full_text": False, "enrichment_status": None, "integrated": None,
+        "year": None, "authors": None,
     }
     for line in m.group(1).splitlines():
         if ":" not in line:
@@ -87,11 +100,49 @@ def parse_frontmatter(path: Path) -> dict:
 
 
 def normalize_title(title: str) -> str:
-    """Lowercase, strip punctuation, collapse whitespace — for fuzzy title matching."""
+    """Lowercase, strip punctuation, collapse whitespace. The whole title is
+    kept: papers in a series often differ only at the end."""
     t = title.lower()
     t = re.sub(r"[^\w\s]", " ", t)
-    t = re.sub(r"\s+", " ", t).strip()
-    return t[:80]
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def normalize_doi(doi: str | None) -> str:
+    """Lowercase, without a doi: or https://doi.org/ prefix."""
+    return re.sub(r"^(https?://(dx\.)?doi\.org/|doi:\s*)", "", (doi or "").strip().lower())
+
+
+def surnames(authors: str | None) -> set[str]:
+    """Last word of each name in a one-line authors list, accents stripped."""
+    out = set()
+    for name in (authors or "").strip("[] ").split(","):
+        words = name.strip().strip("\"'").split()
+        if not words:
+            continue
+        last = unicodedata.normalize("NFKD", words[-1].lower())
+        last = re.sub(r"[^a-z]", "", last)
+        if len(last) >= 3:
+            out.add(last)
+    return out
+
+
+def identity_conflict(paths: list[Path], key_type: str) -> str | None:
+    """Why the files in a duplicate group may be different papers, or None."""
+    fms = [parse_frontmatter(p) for p in paths]
+    dois = sorted({normalize_doi(fm.get("doi")) for fm in fms} - {""})
+    if len(dois) > 1:
+        return f"different DOIs: {', '.join(dois)}"
+    pmids = sorted({fm.get("pmid") for fm in fms} - {None})
+    if len(pmids) > 1:
+        return f"different PMIDs: {', '.join(pmids)}"
+    if key_type == "title":
+        years = [int(fm["year"]) for fm in fms if str(fm.get("year") or "").isdigit()]
+        if years and max(years) - min(years) > 1:
+            return f"only the title matches, and the years differ: {min(years)}, {max(years)}"
+        names = [s for s in (surnames(fm.get("authors")) for fm in fms) if s]
+        if any(not (a & b) for i, a in enumerate(names) for b in names[i + 1:]):
+            return "only the title matches, and the author lists share no surname"
+    return None
 
 
 def build_registry(exclude: set[Path] | None = None) -> dict:
@@ -120,7 +171,7 @@ def build_registry(exclude: set[Path] | None = None) -> dict:
         if pmid:
             registry["pmid"].setdefault(pmid, []).append(md)
         if doi:
-            registry["doi"].setdefault(doi.lower(), []).append(md)
+            registry["doi"].setdefault(normalize_doi(doi), []).append(md)
 
         if title and len(title) > 20:
             nt = normalize_title(title)
@@ -144,7 +195,7 @@ def check_file(candidate: Path, registry: dict) -> list[tuple[str, str, Path]]:
 
     doi = fm.get("doi")
     if doi:
-        doi_lower = doi.lower()
+        doi_lower = normalize_doi(doi)
         if doi_lower in registry["doi"]:
             for existing in registry["doi"][doi_lower]:
                 if existing != candidate:
@@ -167,7 +218,7 @@ def find_all_duplicates(registry: dict) -> list[tuple[str, str, list[Path]]]:
 
     for doi, paths in registry["doi"].items():
         if len(paths) > 1:
-            if not any(p in seen_paths for p in paths):
+            if not all(p in seen_paths for p in paths):
                 dupes.append(("DOI", doi, paths))
                 seen_paths.update(paths)
 
@@ -175,7 +226,7 @@ def find_all_duplicates(registry: dict) -> list[tuple[str, str, list[Path]]]:
         if len(entries) < 2:
             continue
         paths = [p for p, _ in entries]
-        if any(p in seen_paths for p in paths):
+        if all(p in seen_paths for p in paths):
             continue
         has_pmid = [p for p, has in entries if has]
         no_pmid = [p for p, has in entries if not has]
@@ -250,27 +301,59 @@ def pick_canonical(paths: list[Path]) -> tuple[Path, list[Path], str]:
     return keep_p, losers, tie_break
 
 
+def move_out(victim: Path) -> Path:
+    """Move a vault file to REMOVED_DIR and return where it is now. Never
+    overwrites: a different file with the same name gets a -2, -3, ... suffix.
+    An identical copy already there is reused, so a PDF that is converted again
+    every night does not pile up copies."""
+    REMOVED_DIR.mkdir(parents=True, exist_ok=True)
+    dest, n = REMOVED_DIR / victim.name, 1
+    while dest.exists():
+        if dest.read_bytes() == victim.read_bytes():
+            victim.unlink()
+            return dest
+        n += 1
+        dest = REMOVED_DIR / f"{victim.stem}-{n}{victim.suffix}"
+    shutil.move(str(victim), str(dest))
+    return dest
+
+
 def auto_resolve_duplicates(registry: dict, dry_run: bool = False) -> int:
-    """Auto-delete duplicate vault files, keeping the best copy. Returns count removed."""
+    """Move duplicate vault files to REMOVED_DIR, keeping the best copy.
+    Groups that may hold different papers are reported and left alone.
+    Returns the number of files moved."""
     dupes = find_all_duplicates(registry)
     if not dupes:
         print("No duplicates to resolve.")
         return 0
 
-    removed = 0
+    moved: set[Path] = set()
+    uncertain = 0
     for key_type, key_val, paths in dupes:
-        keep, delete_list, tie_break = pick_canonical(paths)
-        for victim in delete_list:
+        # A file can be in two groups (say, one PMID and one DOI match).
+        paths = [p for p in paths if p not in moved]
+        if len(paths) < 2:
+            continue
+        reason = identity_conflict(paths, key_type)
+        if reason:
+            uncertain += 1
+            print(f"  UNCERTAIN DUPLICATE, left in place: {', '.join(p.name for p in paths)}  "
+                  f"(matched by {key_type}={key_val}; {reason})")
+            continue
+        keep, losers, tie_break = pick_canonical(paths)
+        for victim in losers:
+            why = f"keeping {keep.name}, matched by {key_type}={key_val}, tie-break: {tie_break}"
             if dry_run:
-                print(f"  WOULD DELETE: {victim.name}  (keeping {keep.name}, matched by {key_type}={key_val}, tie-break: {tie_break})")
+                print(f"  WOULD MOVE DUPLICATE: {victim.name} -> {REMOVED_DIR}  ({why})")
             else:
-                victim.unlink()
-                print(f"  DELETED: {victim.name}  (keeping {keep.name}, matched by {key_type}={key_val}, tie-break: {tie_break})")
-                removed += 1
+                print(f"  MOVED DUPLICATE: {victim.name} -> {move_out(victim)}  ({why})")
+            moved.add(victim)
 
-    if not dry_run and removed:
-        print(f"Resolved {removed} duplicate(s).")
-    return removed
+    if uncertain:
+        print(f"{uncertain} uncertain duplicate group(s) need your decision; nothing in them was moved.")
+    if not dry_run and moved:
+        print(f"Resolved {len(moved)} duplicate(s).")
+    return 0 if dry_run else len(moved)
 
 
 def main():
@@ -280,7 +363,7 @@ def main():
     parser.add_argument("--all", action="store_true", help="Report all duplicates in vault")
     parser.add_argument("--stats", action="store_true", help="Print registry statistics")
     parser.add_argument("--auto-resolve", action="store_true",
-                        help="Auto-delete duplicates, keeping the best copy")
+                        help="Move duplicates to $NAV_DIR/removed-duplicates, keeping the best copy")
     parser.add_argument("--dry-run", action="store_true",
                         help="With --auto-resolve: report what would happen, change nothing")
     args = parser.parse_args()
@@ -291,6 +374,10 @@ def main():
         return 0
 
     if args.auto_resolve:
+        if REMOVED_DIR.resolve().is_relative_to(VAULT_DIR.resolve()):
+            print(f"ERROR: {REMOVED_DIR} is inside VAULT_DIR; set NAV_DIR to a folder outside the vault. "
+                  f"Nothing was moved.", file=sys.stderr)
+            return 2
         registry = build_registry()
         print_stats(registry)
         auto_resolve_duplicates(registry, dry_run=args.dry_run)

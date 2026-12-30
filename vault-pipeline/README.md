@@ -66,7 +66,7 @@ Every step logs and continues on failure; one bad paper or one missing binary ne
 
 - **Europe PMC** is used for PMCID *discovery*: its link table sometimes knows a PMCID that PubMed's own record has not linked yet. The text is then fetched from NCBI (`efetch db=pmc`), with Europe PMC's `fullTextXML` as a backup. Do not query Europe PMC's `MED/<PMID>/fullTextXML`; that endpoint is keyed by PMCID and returns 404 for every PMID.
 - `upgrade-stubs.py` phase 1 upgrades `abstract-only` stubs, phase 2 replaces PDF text with longer PMC JATS, phase 3 re-checks `publisher-html` papers and replaces them with JATS whenever a real body appears (no length test: clean JATS can be shorter than verbose HTML).
-- `check-duplicates.py` ranks copies by full-text tier above word count, so a long PDF copy can never evict a cleaner publisher-html or JATS copy.
+- `check-duplicates.py` ranks copies by full-text tier above word count, so a long PDF copy can never evict a cleaner publisher-html or JATS copy. It moves the other copies to `$NAV_DIR/removed-duplicates/` instead of deleting them, and only reports files that may be different papers (`UNCERTAIN DUPLICATE` in the log).
 
 ## Intake details (`add-paper.py`)
 

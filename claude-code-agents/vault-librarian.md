@@ -528,7 +528,7 @@ grep -o "Loaded: [0-9,]* papers already indexed" "${LOG_DIR:-${XDG_STATE_HOME:-$
 
 #### 9b. Duplicate auto-resolve safety
 
-`check-duplicates.py` picks a canonical file, but title-only duplicate groups can still auto-resolve. Look in the most recent sync run:
+`check-duplicates.py` keeps the best copy and moves the others to `$NAV_DIR/removed-duplicates/` (`MOVED DUPLICATE` lines). Files that may be different papers stay in the vault and are logged as `UNCERTAIN DUPLICATE`. Look in the most recent sync run:
 
 ```bash
 LOG="${LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ai-literature-os/logs}/sync-vault.log"
@@ -539,8 +539,9 @@ START=$(grep -n "^=== Vault Sync Started" "$LOG" | tail -1 | cut -d: -f1)
 **Unattended:** `## 9b duplicates`.
 
 - None: OK.
-- A few title-only events, filenames clearly related: INFO.
-- Many, ambiguous titles, or unrelated papers merged or deleted: WARNING; recommend dry-run or manual review for title-only groups.
+- `UNCERTAIN DUPLICATE` lines: INFO; list the files and the reason so the user can decide. They repeat every night until resolved.
+- A few `MOVED DUPLICATE` lines, filenames clearly related: INFO.
+- Many moves, or unrelated papers moved: WARNING; recommend moving the wrong ones back and running `check-duplicates.py --auto-resolve --dry-run`.
 
 ## Report format
 
