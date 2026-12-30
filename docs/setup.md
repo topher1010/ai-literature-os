@@ -111,9 +111,10 @@ Add 3 well-cited open-access PMIDs to a test vault. This exercises the full inta
 set -a; source ~/.config/ai-literature-os.env; set +a   # if not already loaded
 cd $REPO/vault-pipeline/scripts
 
-# Three landmark open-access papers (substitute your own if you want).
-# These should all return PMC full text.
-./add-paper.py 26196891 28489685 24013207
+# Three open-access papers on one theme (substitute your own if you want):
+# AlphaFold (Nature 2021), the AlphaFold database (NAR 2022) and AlphaFold 3
+# (Nature 2024). All three should report "[pmcid]", which means PMC full text.
+./add-paper.py 34265844 34791371 38718835
 
 # Register the vault with QMD once, under the collection name the pipeline
 # expects (QMD_COLLECTION, default "science").
@@ -125,6 +126,9 @@ cd $REPO/vault-pipeline/scripts
 ./relate-papers.sh
 ./cluster-vault-graph.py full-run --resolution 4.0
 ./generate-index.py
+
+# Build the PaperQA2 index that /deep-synthesis and pqa-query.sh read
+./paperqa-index.py
 ```
 
 Verify success:
@@ -134,7 +138,10 @@ ls "$VAULT_DIR"      # should show 3 .md files
 ls "$NAV_DIR"        # should show _index.md, _topic-*.md, _related-papers.json
 
 # Search with QMD
-./qmd-openrouter.sh vsearch "your search term" -c science
+./qmd-openrouter.sh vsearch "protein structure prediction" -c science
+
+# Ask a question with PaperQA2 (30 to 60 seconds; calls paid models)
+./pqa-query.sh "How does AlphaFold 3 differ from the original AlphaFold?"
 ```
 
 If all of these produced output, the install works. Three papers are too few for meaningful clusters; that is expected.
